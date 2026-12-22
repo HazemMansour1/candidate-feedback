@@ -1,0 +1,46 @@
+# Local environments, builds and tooling
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage*
+htmlcov/
+build/
+dist/
+.uv-cache/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# OAuth, webhook configuration and local credentials
+.env
+.env.*
+!.env.example
+.secrets/
+secrets/
+credentials*.json
+client_secret*.json
+token*.json
+*.pem
+*.key
+.clasp.json
+.clasprc.json
+
+# Candidate records, local draft output and LangGraph checkpoints
+data/
+runs/
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.log
+*.eml
+*.csv
+*.xlsx
