@@ -4,7 +4,21 @@
 
 The recruiter selects **Rejected** in Google Sheets. The agent prepares a draft in the recruiter's Gmail account and adds a link to the same application. The recruiter opens the draft in Gmail, edits it if needed and decides whether to send. There is no send action in the agent.
 
-**Steps 2.1 and 2.2 are complete.** The project includes Pydantic schemas, shared LangGraph state, an offline eligibility check and SQLite checkpoint tests. Run `uv run --no-sync candidate-feedback preview examples/rejected.json` to try the eligibility check. The live tracker, generation and Gmail integration below are planned.
+**Step 2.3 is complete.** The project includes Pydantic schemas, shared LangGraph state, an offline eligibility check, SQLite checkpoint tests and fictional applications. The live tracker, generation and Gmail integration below are planned.
+
+## Try the fictional tracker
+
+From the repository root, run `uv sync --locked` once to install dependencies. Then run the offline preview.
+
+```powershell
+uv run --no-sync candidate-feedback demo
+```
+
+The preview reads eight fictional rows from [applications.json](../examples/applications.json). It changes A02–A05 and A08 from **Interviewing** to **Rejected** in memory. LangGraph checks eligibility for all eight applications. Expect five eligible and three skipped. Each run starts with the same unchanged file.
+
+[feedback.json](../examples/feedback.json) contains hand-written examples of the extraction model’s expected output. The preview counts safe observations and identifies when a neutral template would be used. It does not run AI screening, generate email, or contact Google. Keep real applicant data out of both files.
+
+To inspect just one trigger, run `uv run --no-sync candidate-feedback preview examples/rejected.json`.
 
 ## Planned tracker layout
 
