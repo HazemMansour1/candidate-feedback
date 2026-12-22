@@ -7,9 +7,9 @@ personalized, constructive feedback after an interview.
 
 When a recruiter marks an application as **Rejected** in Google Sheets, the
 assistant will turn the interview notes into a Gmail draft. It will highlight
-specific strengths and areas for improvement, filter out personal or biased
-remarks, and flag sensitive cases for review. The recruiter will decide what
-to edit and whether to send the email.
+specific strengths and areas for improvement and filter out personal or biased
+remarks. The recruiter will review every draft and decide what to edit and
+whether to send the email.
 
 I'm using Python and LangGraph to coordinate the workflow, Ollama to run the
 AI model locally, and MCP to connect Google Sheets and Gmail.

@@ -1,18 +1,11 @@
 """First LangGraph node. This milestone stops at eligibility."""
 
-from typing import Literal, NotRequired, TypedDict
-
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langsmith import tracing_context
 
 from candidate_feedback.schemas import DecisionChange
-
-
-class FeedbackState(TypedDict):
-    change: dict[str, object]
-    outcome: NotRequired[Literal["eligible", "skip"]]
-    reason: NotRequired[str]
+from candidate_feedback.state import FeedbackState
 
 
 def check_application(state: FeedbackState) -> dict[str, str]:

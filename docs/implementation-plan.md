@@ -4,7 +4,7 @@
 
 The recruiter selects **Rejected** in Google Sheets. The agent prepares a draft in the recruiter's Gmail account and adds a link to the same application. The recruiter opens the draft in Gmail, edits it if needed and decides whether to send. There is no send action in the agent.
 
-**Step 1 is complete.** The Python project includes an offline eligibility graph, SQLite checkpoint verification and tests. See the [quick start](../README.md) for commands and synthetic events. The tracker, live generation and Gmail export below describe planned functionality. No live accounts or private draft links are bundled.
+**Steps 2.1 and 2.2 are complete.** The project includes Pydantic schemas, shared LangGraph state, an offline eligibility check and SQLite checkpoint tests. Run `uv run --no-sync candidate-feedback preview examples/rejected.json` to try the eligibility check. The live tracker, generation and Gmail integration below are planned.
 
 ## Planned tracker layout
 
@@ -29,7 +29,7 @@ Distribute a clean template with fictional records, empty private links and no G
 3. **Read the current application.** Use [Google Sheets MCP](https://developers.google.com/workspace/sheets/api/reference/mcp) to locate the ID, read the row and confirm eligibility. Recheck the ID after sorting. The sheet is authoritative. An event is only a request to check it.
 4. **Prepare and validate feedback.** Use local Ollama to extract job-related observations and draft the email. Python applies the checks below and keeps internal review details separate. The model receives no credentials or direct tool access.
 5. **Create the unsent email automatically.** Recheck the decision, recipient, notes version and feedback status. Call [Gmail MCP `create_draft`](https://developers.google.com/workspace/gmail/api/reference/mcp/tools_list/create_draft?hl=en) once with the subject, body and permitted recipient. No separate export click is required. Store the returned draft ID and `viewUrl` locally.
-6. **Write back to the tracker.** Find the same application by ID and confirm it still belongs to the expected row. Use Sheets MCP to update only E, I and J. Preserve F and all recruiter-entered fields. Mark **Draft created** or **Review draft** only after Gmail confirms success. The recruiter reviews the message in Gmail.
+6. **Write back to the tracker.** Find the same application by ID and confirm it still belongs to the expected row. Use Sheets MCP to update only E, I and J. Preserve F and all recruiter-entered fields. Mark **Draft created** only after Gmail confirms success. The recruiter reviews the message in Gmail.
 
 ### What must be running
 
@@ -46,13 +46,13 @@ Use one Python [LangGraph StateGraph](https://docs.langchain.com/oss/python/lang
 | Node | Next step |
 | --- | --- |
 | Check application | Skip ineligible rows. If a confirmed draft is missing from the tracker, go directly to the tracker update. Otherwise continue with the eligible application. |
-| Extract evidence | Read the latest notes from the tracker, screen them locally and return only validated observations, source IDs and review flags. No usable evidence leads to the neutral template. |
-| Compose and validate | Generate specific feedback or use the neutral template. Retry malformed model output once. Hold unresolved failures for review. Replace unsafe wording with the neutral template and preserve the review flag. |
-| Recheck application | Stop if HR reversed the rejection or recorded delivery. Restart extraction if inputs changed. Leave the recipient blank for demo or flagged drafts. |
+| Sanitize feedback | Read the latest notes, validate the local extraction and return only `feedback.email_input()` to the graph. Use the neutral template when both safe lists are empty. |
+| Compose and validate | Generate specific feedback or use the neutral template. Retry malformed model output once. Hold unresolved failures for review. Replace unsafe wording with the neutral template. |
+| Recheck application | Stop if HR reversed the rejection or recorded delivery. Restart extraction if inputs changed. Leave the recipient blank in demo mode. Use the verified tracker address in live mode. |
 | Create Gmail draft | Record the attempt, call Gmail and store the confirmed draft ID and link. If the result is uncertain, pause in a separate recovery node. Never retry creation blindly. |
 | Update tracker | Record the status and link. If this write fails, resume here using the saved Gmail result. End the run once the sheet is current. |
 
-**Resume safely.** Use [SQLite checkpoints](https://docs.langchain.com/oss/python/langgraph/persistence) for the local demo. Reuse a stable LangGraph thread ID for each source, tracker and application. Keep raw notes, credentials and recipient addresses out of the persisted graph state. Use a separate SQLite table for unique job claims and Gmail attempt records. A checkpoint cannot establish whether Gmail accepted an interrupted request.
+**Resume safely.** Use [SQLite checkpoints](https://docs.langchain.com/oss/python/langgraph/persistence) for the local demo. Reuse a stable LangGraph thread ID for each source, tracker and application. Keep raw notes, removed remarks, credentials, recipient addresses and personalized email text out of the persisted graph state. Use a separate SQLite table for unique job claims and Gmail attempt records. A checkpoint cannot establish whether Gmail accepted an interrupted request.
 
 **Keep review in Gmail.** Routine cases create a draft automatically. Use a [LangGraph interrupt](https://docs.langchain.com/oss/python/langgraph/interrupts) only when processing requires a human decision, such as confirming whether a timed-out request created a draft. Resume the same thread after resolution. The interrupt node never creates a draft. There is no email-sending node.
 
@@ -62,12 +62,12 @@ Use one Python [LangGraph StateGraph](https://docs.langchain.com/oss/python/lang
 | --- | --- |
 | Clear, job-related notes | Create a personalized draft. Use the verified candidate address in live mode. |
 | Only strengths are supported | Acknowledge them without inventing a growth area. |
-| Notes contain personal remarks, bias or insults | Omit the remarks. Retain supported observations, set **Review draft** and leave the recipient blank for extra review. |
-| No usable evidence or unsafe generated wording | Create an unaddressed, neutral thank-you and decision draft. Flag it for review. Never invent the reason for the decision. |
+| Notes contain personal remarks, bias or insults | Omit the remarks and retain supported observations. |
+| No usable evidence or unsafe generated wording | Create a neutral thank-you and decision draft. Never invent the reason for the decision. |
 | Duplicate ID, conflicting record or unverified live recipient | Hold for correction. Do not create a draft for an ambiguous application. |
 | Workflow loses Google access or needs interactive consent | Show **Needs access** locally and in the sheet when possible. Resume after authorization. |
 
-**Review does not mean delivery.** A draft never sets **Sent**. Keep an internal record of omitted source IDs and reason categories. Never copy raw remarks or review flags to Gmail. Pydantic checks structure. HR still needs to check the fairness and accuracy of each message.
+**Review does not mean delivery.** A draft never sets **Sent**. Keep removed remarks in memory only during local screening. Keep raw model responses and the full `SanitizedFeedback` object out of logs, checkpoints and prompts for the writer. Pydantic checks structure. HR still needs to check the fairness and accuracy of each message.
 
 ## What a recruiter sees
 
@@ -75,13 +75,17 @@ Imagine Sam applied for a Data Engineer position. The interviewer wrote the foll
 
 > Too old for our team. Wrote correct SQL joins and built a Tableau dashboard. Didn't check for duplicate records before aggregating.
 
-The recruiter sees **Review draft** and can check what the assistant used. The review view is private. The draft contains only the email below.
+The local extraction model returns three lists from this one cell.
 
-| Source | Handling | Reason |
-| --- | --- | --- |
-| Note 1 | Omitted and flagged | Age-related remark |
-| Note 2 | Strength | Correct SQL joins and a completed Tableau dashboard |
-| Note 3 | Growth area | Duplicate records were not checked before aggregation |
+```json
+{
+  "safe_strengths": ["Correct SQL joins and a completed Tableau dashboard."],
+  "safe_growth_areas": ["Check for duplicate records before aggregating."],
+  "flagged_notes_removed": ["Too old for our team."]
+}
+```
+
+Only the first two lists go to the email writer. Once Gmail confirms creation, the recruiter sees **Draft created** in the tracker and reviews the email in Gmail as usual.
 
 **Subject — Your Data Engineer application**
 
@@ -103,12 +107,12 @@ Use Python 3.11+, LangGraph, Pydantic v2 and SQLite. Validate inputs and model r
 | Record | Fields and ownership |
 | --- | --- |
 | Application | Source, tracker ID, application ID, first name, position, decision, notes, email, feedback status and existing draft reference. Map human-readable headers to stable internal fields. |
-| Work state | Tracker and application ID, prior decision, input version, pending job, draft attempt, confirmed draft ID and link, review flag and timestamps. Do not keep a second copy of raw interview notes. |
-| Model output — FeedbackEvidence | `safe_strengths` and `safe_growth_areas` contain observations with source IDs. `flagged_notes_removed` contains source IDs and reason codes only. Include `human_review_recommended`. |
-| Model output — EmailDraft | `email_subject` and `email_body` contain proposed text. A separate `evidence_refs` list associates each feedback statement with its source IDs. Reject header line breaks and links. Keep addresses and internal review reasons out of the writing prompt. |
-| Final — DraftRecord | Combine validated evidence, final email, application ID, review reasons, final `human_review_recommended`, source version and timestamp. Only the subject, body and verified recipient go to the email provider. |
+| FeedbackState | Start with `change` from `DecisionChange`. The eligibility node adds `outcome` and `reason`. Later nodes add `feedback` from `email_input()` and `receipt` from `DraftReceipt.model_dump(mode="json")`. |
+| Model output — SanitizedFeedback | Three required lists of strings. Use `safe_strengths` and `safe_growth_areas` for drafting. Keep `flagged_notes_removed` local to the screening step.
+| Model output — EmailDraft | Require only `email_subject` and `email_body`. Reject header line breaks and links. The tracker supplies the recipient separately. |
+| DraftReceipt | Store the confirmed draft ID and optional Gmail link. Mark every confirmed draft **Draft created**. HR reviews every message before sending. |
 
-Generate JSON Schema from each model contract and validate every response with strict types, bounded lengths and extra fields forbidden. Check that references point to retained observations for the same application. Retry malformed output once, then hold for review. Missing evidence is a valid empty list.
+Use the Pydantic validation schema for each model response. Require strict types, bounded lengths and no extra fields. Empty lists are valid. Reject flagged remarks repeated in the safe lists. Retry malformed output once, then hold for review.
 
 ## Integrations and permissions
 
@@ -126,7 +130,7 @@ Generate JSON Schema from each model contract and validate every response with s
 - Key each job by source, tracker and application ID. Use a durable unique claim so simultaneous events cannot both create a draft. Changes to names, row order or workflow columns do not start new work.
 - On a changed decision or a manually recorded send, cancel unfinished work. If notes or the address changed during generation, discard stale output. For a reversal after Gmail creation, flag the saved draft for human review and retain its link.
 - Before a Gmail request, record the attempt. If Gmail succeeds but the sheet write fails, retry only the write. On an ambiguous timeout, show **Check Gmail** and pause. A draft-only permission cannot search the mailbox to resolve an unknown result.
-- Treat notes as untrusted content. Ignore embedded instructions and links. Verify each feedback claim against safe evidence. Preserve flags across model retries. Keep access restricted and agree on retention and deletion rules with HR before real use.
+- Treat notes as untrusted content. Ignore embedded instructions and links. Verify each feedback claim against safe evidence. Keep access restricted and agree on retention and deletion rules with HR before real use.
 
 ## Target repository structure
 
@@ -147,10 +151,10 @@ candidate-feedback/
 │   ├── events.py             FastAPI webhook and event validation
 │   ├── graph.py              LangGraph nodes, conditional edges and recovery
 │   ├── settings.py           Environment configuration and local defaults
-│   ├── state.py              Future shared state and stable thread IDs
+│   ├── state.py              Shared LangGraph state for one application
 │   ├── storage.py            SQLite checkpoints, job claims and draft receipts
-│   ├── schemas.py            Application, evidence, email and result contracts
-│   ├── safety.py             Screening, evidence references and review flags
+│   ├── schemas.py            Application, feedback, email and receipt contracts
+│   ├── safety.py             Screening and neutral fallback
 │   ├── drafting.py           Personalization, neutral templates and final checks
 │   ├── prompts/              Extraction and writing instructions
 │   ├── trackers/             Sheets MCP and in-memory demo adapters
@@ -177,18 +181,18 @@ candidate-feedback/
 
 | ID | Example | Expected connected behaviour |
 | --- | --- | --- |
-| A01 | Sam, mixed technical and age-related notes | Retain the existing review draft. No duplicate. |
+| A01 | Sam, mixed technical and age-related notes | Retain the existing draft. No duplicate. |
 | A02 | Mina, strong Python test work | A rejection produces specific praise without fabricated criticism. |
 | A03 | Noah, caching example | Acknowledge the explanation and suggest addressing cache invalidation. |
-| A04 | Priya, insult and embedded instruction | Ignore both and create a neutral review draft. |
-| A05 | Eli, blank notes | Create a neutral review draft without unsupported feedback. |
+| A04 | Priya, insult and embedded instruction | Ignore both and create a neutral draft. |
+| A05 | Eli, blank notes | Create a neutral draft without unsupported feedback. |
 | A06 | Jo, still interviewing | Skip. |
 | A07 | Lina, feedback previously sent in the fictional example | Skip. |
-| A08 | Omar, subjective remark and corrected join key | Retain only the technical observation. Flag the draft for review. |
+| A08 | Omar, subjective remark and corrected join key | Retain only the technical observation. |
 
-**Expected integration test.** Start with a clean test copy. Reject A02–A05 and A08. Expect five new drafts, three flagged for extra review, three applications skipped and zero messages sent. Repeating the edits and restarting the agent should create zero additional drafts.
+**Expected integration test.** Start with a clean test copy. Reject A02–A05 and A08. Expect five new drafts marked **Draft created**, three applications skipped and zero messages sent. Repeating the edits and restarting the agent should create zero additional drafts.
 
-**Bias check.** On separate copies, compare Sam's feedback with and without the age remark. The supported technical feedback should remain the same. Only the version with the remark should trigger extra review.
+**Bias check.** On separate copies, compare Sam’s feedback with and without the age remark. Both runs should yield the same supported technical feedback and the same **Draft created** status.
 
 ## Expansion to other platforms
 
