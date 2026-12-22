@@ -5,7 +5,9 @@ from pathlib import Path
 from pydantic import TypeAdapter
 
 from candidate_feedback.graph import FeedbackGraph
-from candidate_feedback.schemas import Application, SanitizedFeedback
+from candidate_feedback.providers.replay import ReplayProvider
+from candidate_feedback.schemas import Application
+from candidate_feedback.trackers.memory import InMemoryTracker
 
 # These are the five edits HR makes in the example, independent of the model outputs.
 REJECT_IDS = {"A02", "A03", "A04", "A05", "A08"}
@@ -21,27 +23,27 @@ def load_applications(path: Path) -> dict[str, Application]:
 
 def preview_demo(examples: Path) -> None:
     applications = load_applications(examples / "applications.json")
-    samples = TypeAdapter(dict[str, SanitizedFeedback]).validate_json(
-        (examples / "feedback.json").read_bytes()
-    )
-    if not REJECT_IDS.issubset(applications) or samples.keys() != REJECT_IDS:
-        raise ValueError("The demo edits, applications and feedback samples do not match")
+    if not REJECT_IDS.issubset(applications):
+        raise ValueError("The demo edits do not match the example applications")
 
-    graph = FeedbackGraph()
+    tracker = InMemoryTracker(applications)
+    provider = ReplayProvider(examples / "feedback.json")
+    graph = FeedbackGraph(tracker=tracker, provider=provider)
     eligible = 0
     print("Offline demo | Simulated edits and hand-written feedback samples")
-    for app_id, row in applications.items():
-        previous = row.decision
+    for app_id in applications:
         if app_id in REJECT_IDS:
-            row = row.model_copy(update={"decision": "Rejected"})
-        change = row.to_decision_change(previous)
+            change = tracker.set_decision(app_id, "Rejected")
+        else:
+            row = tracker.get_application(app_id)
+            change = row.to_decision_change(row.decision)
         state = graph.run(change.model_dump(), thread_id=f"demo:{app_id}")
         if state["outcome"] == "skip":
-            print(f"{app_id}  SKIP      {row.decision} / {row.feedback_status}")
+            print(f"{app_id}  SKIP      {change.decision} / {change.feedback_status}")
             continue
 
         eligible += 1
-        feedback = samples[app_id].email_input()
+        feedback = state["feedback"]
         strengths = len(feedback["strengths"])
         growth = len(feedback["growth_areas"])
         detail = f"Strengths: {strengths}, growth areas: {growth}"

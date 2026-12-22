@@ -1,30 +1,44 @@
-"""First LangGraph node. This milestone stops at eligibility."""
+"""Connect the workflow nodes and run the graph for one application."""
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langsmith import tracing_context
 
+from candidate_feedback.nodes import check_application, sanitize_feedback
+from candidate_feedback.providers.replay import ReplayProvider
 from candidate_feedback.schemas import DecisionChange
 from candidate_feedback.state import FeedbackState
-
-
-def check_application(state: FeedbackState) -> dict[str, str]:
-    change = DecisionChange.model_validate(state["change"])
-    if change.decision != "Rejected" or change.previous_decision == "Rejected":
-        return {"outcome": "skip", "reason": "No new rejection"}
-    if change.has_draft or change.feedback_status != "Not started":
-        return {"outcome": "skip", "reason": "Feedback already tracked"}
-    return {"outcome": "eligible", "reason": "New rejection awaiting feedback"}
+from candidate_feedback.trackers.memory import InMemoryTracker
 
 
 class FeedbackGraph:
     """Validate events before LangGraph can persist its initial input checkpoint."""
 
-    def __init__(self, checkpointer: BaseCheckpointSaver | None = None):
+    def __init__(
+        self,
+        checkpointer: BaseCheckpointSaver | None = None,
+        *,
+        tracker: InMemoryTracker | None = None,
+        provider: ReplayProvider | None = None,
+    ):
         builder = StateGraph(FeedbackState)
         builder.add_node("check_application", check_application)
         builder.add_edge(START, "check_application")
-        builder.add_edge("check_application", END)
+        if tracker is None and provider is None:
+            # The single-event preview has no tracker or feedback samples.
+            builder.add_edge("check_application", END)
+        elif tracker is None or provider is None:
+            raise ValueError("Supply both a tracker and a feedback provider")
+        else:
+            builder.add_node(
+                "sanitize_feedback", lambda state: sanitize_feedback(state, tracker, provider)
+            )
+            builder.add_conditional_edges(
+                "check_application",
+                lambda state: state["outcome"],
+                {"eligible": "sanitize_feedback", "skip": END},
+            )
+            builder.add_edge("sanitize_feedback", END)
         self._graph = builder.compile(checkpointer=checkpointer)
 
     def run(self, event: dict[str, object], *, thread_id: str) -> FeedbackState:

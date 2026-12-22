@@ -4,7 +4,7 @@
 
 The recruiter selects **Rejected** in Google Sheets. The agent prepares a draft in the recruiter's Gmail account and adds a link to the same application. The recruiter opens the draft in Gmail, edits it if needed and decides whether to send. There is no send action in the agent.
 
-**Step 2.3 is complete.** The project includes Pydantic schemas, shared LangGraph state, an offline eligibility check, SQLite checkpoint tests and fictional applications. The live tracker, generation and Gmail integration below are planned.
+**Step 2.4.2 is complete.** The offline demo connects two LangGraph nodes. It uses an in-memory tracker and hand-written feedback samples. Live Google Sheets access, model inference and Gmail integration are planned.
 
 ## Try the fictional tracker
 
@@ -16,7 +16,13 @@ uv run --no-sync candidate-feedback demo
 
 The preview reads eight fictional rows from [applications.json](../examples/applications.json). It changes A02–A05 and A08 from **Interviewing** to **Rejected** in memory. LangGraph checks eligibility for all eight applications. Expect five eligible and three skipped. Each run starts with the same unchanged file.
 
-[feedback.json](../examples/feedback.json) contains hand-written examples of the extraction model’s expected output. The preview counts safe observations and identifies when a neutral template would be used. It does not run AI screening, generate email, or contact Google. Keep real applicant data out of both files.
+[InMemoryTracker](../src/candidate_feedback/trackers/memory.py) keeps a copy of each application by ID. Its `set_decision()` method returns a validated `DecisionChange` containing the previous and current decisions. Only this event enters the graph. The [check_application node](../src/candidate_feedback/nodes.py) skips a second rejection of the same row because its previous decision is already **Rejected**.
+
+LangGraph routes eligible events to `sanitize_feedback`. Skipped events end immediately. The node checks the latest decision and draft status before it reads a response. Blank notes produce two empty lists without calling the provider.
+
+For nonempty notes, [ReplayProvider](../src/candidate_feedback/providers/replay.py) looks up a hand-written response by application ID in [feedback.json](../examples/feedback.json). Pydantic validates the response. The node returns only `strengths` and `growth_areas` in `state["feedback"]`. The demo displays their counts or identifies when a neutral template would be used.
+
+Changing the notes does not generate a new response. Keep the samples in sync with the fictional applications. The demo does not run AI screening, generate email or contact Google.
 
 To inspect just one trigger, run `uv run --no-sync candidate-feedback preview examples/rejected.json`.
 
@@ -163,7 +169,8 @@ candidate-feedback/
 ├── src/candidate_feedback/
 │   ├── cli.py                Demo, connect, run and recover
 │   ├── events.py             FastAPI webhook and event validation
-│   ├── graph.py              LangGraph nodes, conditional edges and recovery
+│   ├── graph.py              Graph assembly, conditional edges and recovery
+│   ├── nodes.py              Individual workflow steps
 │   ├── settings.py           Environment configuration and local defaults
 │   ├── state.py              Shared LangGraph state for one application
 │   ├── storage.py            SQLite checkpoints, job claims and draft receipts
