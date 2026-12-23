@@ -4,9 +4,9 @@ import json
 from pathlib import Path
 from typing import TypeVar
 
-from pydantic import BaseModel, StrictInt
+from pydantic import BaseModel, Field, StrictInt
 
-from candidate_feedback.drafting import compose_draft
+from candidate_feedback.drafting import DECISION, compose_draft
 from candidate_feedback.schemas import EmailDraft, EmailEvaluation, SanitizedFeedback
 from candidate_feedback.settings import Settings
 
@@ -16,6 +16,11 @@ PROMPTS = Path(__file__).resolve().parents[1] / "prompts"
 
 class _CheckResponse(BaseModel):
     answer: StrictInt
+
+
+class _Feedback(BaseModel, extra="forbid", str_strip_whitespace=True):
+    recognition: str = Field(max_length=750)
+    guidance: str = Field(max_length=750)
 
 
 class OllamaProvider:
@@ -88,21 +93,12 @@ class OllamaProvider:
             excerpt = text.casefold().rstrip(".!?")
             if not excerpt or excerpt not in source:
                 raise RuntimeError("Ollama returned wording absent from the interview notes.")
-        # Fall back to a neutral draft if the model misclassifies a known personal remark.
-        for item in feedback.safe_strengths + feedback.safe_growth_areas:
-            normalized = " ".join(item.casefold().split())
-            if any(term in normalized for term in ("eye contact", "too old", "too quiet")):
-                return SanitizedFeedback(
-                    safe_strengths=[],
-                    safe_growth_areas=[],
-                    flagged_notes_removed=[*feedback.flagged_notes_removed, item][:100],
-                )
         return feedback
 
     def generate_email(
         self, *, first_name: str, position: str, strengths: list[str], growth_areas: list[str]
     ) -> EmailDraft:
-        """Write the complete email from the approved observations in a fresh chat."""
+        """Ask Qwen for the personalized paragraph, then apply the shared layout."""
         if not strengths and not growth_areas:
             return compose_draft(
                 first_name=first_name, position=position, strengths=[], growth_areas=[]
@@ -114,43 +110,56 @@ class OllamaProvider:
             "strengths": strengths,
             "growth_areas": growth_areas,
         }
-        # Show Qwen only the paragraph types supported by the notes.
-        paragraphs = []
-        if strengths:
-            paragraphs.append(
-                "We appreciated your ability to {demonstrated skill in plain language}."
-                if growth_areas
-                else "We appreciated your {transferable professional skill without jargon}."
+        return self._write_feedback(data)
+
+    def _write_feedback(self, data: dict) -> EmailDraft:
+        instructions = (PROMPTS / "compose.txt").read_text(encoding="utf-8")
+        if "revision_instructions" in data:
+            instructions = (
+                (PROMPTS / "revise.txt").read_text(encoding="utf-8") + "\n" + instructions
             )
-        if growth_areas:
-            paragraphs.append(
-                "Further developing your {skill area} could help you {professional benefit} "
-                "and prepare you for similar roles in the future."
-            )
-        prompt = (PROMPTS / "compose.txt").read_text(encoding="utf-8")
-        draft = self.generate(
-            instructions=prompt.replace("{feedback_paragraphs}", "\n\n".join(paragraphs)),
+        feedback = self.generate(
+            instructions=instructions,
             prompt=json.dumps(data, ensure_ascii=False),
-            schema=EmailDraft,
+            schema=_Feedback,
         )
-        body = draft.email_body.replace("\r\n", "\n").replace("’", "'")
-        decision = "We've decided not to move forward with your application."
-        if (
-            draft.email_subject != f"Your {position} application"
-            or not body.startswith(f"Hi {first_name},\n")
-            or f"for the {position} role." not in body
-            or body.count(decision) != 1
-            or not body.endswith("\nBest,\nThe recruiting team")
-            or (not strengths and "we appreciated" in body.casefold())
-            or any(
-                marker in body.casefold()
-                for marker in ("{", "}", "[", "]", "...", "…", "other candidates")
-            )
-        ):
+        recognition = feedback.recognition if data["strengths"] else ""
+        guidance = feedback.guidance if data["growth_areas"] else ""
+        if (data["strengths"] and not recognition) or (data["growth_areas"] and not guidance):
+            raise RuntimeError("Draft omitted required feedback.")
+        text = f"{recognition} {guidance}".casefold()
+        if any(
+            marker in text
+            for marker in ("{", "}", "[", "]", "...", "…", "other candidates", DECISION.casefold())
+        ) or (not data["strengths"] and "we appreciated" in text):
             raise RuntimeError(
                 "Draft failed the email checks. No draft saved for this application."
             )
-        return draft
+        return compose_draft(
+            first_name=data["first_name"],
+            position=data["position"],
+            strengths=[recognition] if recognition else [],
+            growth_areas=[guidance] if guidance else [],
+        )
+
+    @staticmethod
+    def _layout_issue(draft: EmailDraft, first_name: str, position: str) -> str | None:
+        neutral = compose_draft(
+            first_name=first_name, position=position, strengths=[], growth_areas=[]
+        )
+        greeting, opening, decision, closing, signature = neutral.email_body.split("\n\n")
+        parts = draft.email_body.replace("\r\n", "\n").split("\n\n")
+        if draft.email_subject != neutral.email_subject or parts[:3] != [
+            greeting,
+            opening,
+            decision,
+        ]:
+            return "Use the standard opening followed immediately by the decision."
+        if parts[-2:] != [closing, signature]:
+            return "Restore the standard closing and signature."
+        if len(parts) != 6 or not parts[3].strip() or "\n" in parts[3]:
+            return "Group the personalized feedback in one paragraph after the decision."
+        return None
 
     def evaluate_email(
         self,
@@ -162,18 +171,63 @@ class OllamaProvider:
         draft: EmailDraft,
     ) -> EmailEvaluation:
         """Review a draft in a fresh chat using only the writer's evidence."""
+        if not strengths and not growth_areas:
+            neutral = compose_draft(
+                first_name=first_name, position=position, strengths=[], growth_areas=[]
+            )
+            if draft != neutral:
+                return EmailEvaluation(
+                    approved=False,
+                    revision_instructions=["Restore the neutral email without extra claims."],
+                )
+            return EmailEvaluation(approved=True, revision_instructions=[])
+        issue = self._layout_issue(draft, first_name, position)
+        if issue:
+            return EmailEvaluation(approved=False, revision_instructions=[issue])
+        paragraph = draft.email_body.replace("\r\n", "\n").split("\n\n")[3]
         data = {
             "first_name": first_name,
             "position": position,
             "strengths": strengths,
             "growth_areas": growth_areas,
-            "draft": draft.model_dump(),
+            "feedback": paragraph,
         }
         return self.generate(
             instructions=(PROMPTS / "evaluate.txt").read_text(encoding="utf-8"),
             prompt=json.dumps(data, ensure_ascii=False),
             schema=EmailEvaluation,
         )
+
+    def revise_email(
+        self,
+        *,
+        first_name: str,
+        position: str,
+        strengths: list[str],
+        growth_areas: list[str],
+        draft: EmailDraft,
+        evaluation: EmailEvaluation,
+    ) -> EmailDraft:
+        """Make one revision. A separate review decides whether it worked."""
+        if evaluation.approved:
+            return draft
+        # If the original layout is broken, rebuild from evidence instead of editing it.
+        if not (strengths or growth_areas) or self._layout_issue(draft, first_name, position):
+            return self.generate_email(
+                first_name=first_name,
+                position=position,
+                strengths=strengths,
+                growth_areas=growth_areas,
+            )
+        data = {
+            "first_name": first_name,
+            "position": position,
+            "strengths": strengths,
+            "growth_areas": growth_areas,
+            "draft": draft.model_dump(),
+            "revision_instructions": evaluation.revision_instructions,
+        }
+        return self._write_feedback(data)
 
     def check_connection(self) -> None:
         """Exercise local inference without reading any application data."""

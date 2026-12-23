@@ -34,13 +34,13 @@ def test_only_the_receipt_returns_to_the_graph(tmp_path):
         assert tracker.get_application("A03").feedback_status == "Not started"
         path = tmp_path / "drafts" / "local-A08.eml"
         message = BytesParser(policy=policy.default).parsebytes(path.read_bytes())
-        assert message["Subject"] == "Your Data Analyst application"
+        assert message["Subject"] == "An update on your Data Analyst application"
         assert "Hi Omar," in message.get_content()
         for checkpoint in saver.list(None):
             for private in (
                 "Hi Omar",
                 "omar@example.com",
-                "Your Data Analyst application",
+                "An update on your Data Analyst application",
                 "Too quiet",
             ):
                 assert private not in repr(checkpoint)

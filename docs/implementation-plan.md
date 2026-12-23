@@ -4,7 +4,21 @@
 
 The recruiter selects **Rejected** in Google Sheets. The agent prepares a draft in the recruiter's Gmail account and adds a link to the same application. The recruiter opens the draft in Gmail, edits it if needed and decides whether to send. There is no send action in the agent.
 
-**Steps 2.5.1 and 2.5.2** introduce a standalone email evaluator. The existing four-node graph still saves local drafts and records receipts in memory. Evaluation and revision are outside that graph for now.
+**Step 2.5.3** tests one email revision and a second evaluation outside the four-node graph. The regular demo still saves local drafts and records receipts in memory.
+
+## Try a single revision
+
+With [local Ollama](../config/README.md#test-qwen-locally) running, use the following command from the project root.
+
+```powershell
+uv run --no-sync candidate-feedback revise-samples
+```
+
+The first review decides whether to edit each fictional draft. Approved drafts pass through unchanged. For each rejection, the [revision prompt](../src/candidate_feedback/prompts/revise.txt) receives the draft, sanitized observations, name, role and correction instructions. The model edits recognition and guidance separately. Python keeps the subject, opening, decision, closing and signature consistent. It combines recognition and guidance into one paragraph after the decision.
+
+A fresh review sees the revised draft and the original evidence. The command prints both versions and stops after that review, even if the reviewer requests more changes. It saves no drafts and leaves the tracker alone.
+
+Check the first verdict against the expected label and compare both paragraphs yourself. The second review uses the same model and can overlook errors. A good draft mistakenly sent for revision still counts toward the revised total.
 
 ## Test the email evaluator
 
@@ -14,11 +28,20 @@ After [checking Ollama](../config/README.md#test-qwen-locally), run the followin
 uv run --no-sync candidate-feedback evaluate-samples
 ```
 
-Each [fictional case](../examples/evaluations.json) has a fixed draft, sanitized observations and an expected decision. A fresh chat receives only the name, role, observations and draft. Python compares the returned decision to the hidden expectation. `OK` means the verdict matched, including when Qwen correctly requested revision. `MISS` means it disagreed. The command creates no drafts and makes no tracker updates.
+Each [fictional case](../examples/evaluations.json) has a fixed draft, sanitized observations and an expected decision. Python checks the layout and handles neutral messages. A fresh chat reviews the personalized paragraph against the observations, name and role. Python compares the decision to the hidden expectation. `OK` means the verdict matched and `MISS` means it disagreed. The command creates no drafts and makes no tracker updates.
 
 The [review prompt](../src/candidate_feedback/prompts/evaluate.txt) asks for an approval with an empty list or a rejection with specific editing instructions. Pydantic checks consistency. Review the instructions separately for accuracy.
 
-The writer and evaluator use the same standard. Name a skill grounded in the notes, explain how it could help the candidate in similar work and leave out the exercise solution. Avoid promises of hiring or future interviews. In one local Qwen3 4B run, the three good drafts passed and all seven flawed drafts were flagged. These examples informed the prompt, so test unseen cases before relying on the evaluator.
+The writer, reviewer and reviser follow the same four patterns. The notes describe interview observations. They do not establish why the application was declined. Never infer a reason, compare applicants or promise future consideration.
+
+| Available feedback | Paragraph after the thank-you and decision |
+| --- | --- |
+| Strengths and growth areas | Connect a demonstrated strength with a skill to develop and its professional benefit. |
+| Strengths only | Acknowledge the strength and offer encouragement. Avoid invented criticism. |
+| Growth areas only | Offer skill-level guidance without praise or an interview solution. |
+| Neither | Use the neutral template with the decision and good wishes. No writing call is needed. The reviewer requests a reset for any change to this fixed template, including stylistic edits. |
+
+The twelve examples include strengths-only drafts with an invented reason and an abrupt ending. They informed the prompt, so test unseen cases and review the wording yourself.
 
 ## Run the LangGraph demo with Qwen
 
@@ -59,7 +82,7 @@ With Ollama running, use the following command from the project root.
 uv run --no-sync candidate-feedback compose-samples
 ```
 
-This earlier command runs the same graph as `demo --ollama` and retains its original output folder. The [writing prompt](../src/candidate_feedback/prompts/compose.txt) asks Qwen for a subject and body.
+This earlier command runs the same graph as `demo --ollama` and retains its original output folder. The [writing prompt](../src/candidate_feedback/prompts/compose.txt) asks Qwen for recognition and guidance. The shared layout groups them into a single paragraph.
 
 Open the unaddressed `.eml` files in `runs/ollama-drafts/`. Compare Noah's suggestion with his notes about cache invalidation. Priya and Eli should receive neutral drafts. Existing files are reused if identical and protected from overwrites if different. To compare runs, choose a fresh `FEEDBACK_RUNTIME_DIR`.
 
@@ -79,7 +102,7 @@ Compare the [seven fictional notes](../examples/reframing.json) with the unsent 
 | R04–R06 | Look for project communication, data validation and active listening. Omit the personal remarks and exercise answers. |
 | R07 | Focus on communicating technical decisions. Avoid assuming the choice itself was wrong. |
 
-Extraction preserves the wording of the observed task. The writer describes the broader skill and its professional benefit. Review the actual wording against the notes before using a draft. A simple fallback suppresses personalization if the model includes “too old”, “too quiet” or “eye contact” in the retained observations. This catches only a few known phrases.
+Extraction preserves the wording of the observed task. The model classifies remarks in context. Python checks that each excerpt appears in the notes, but that cannot verify the classification. The writer describes the broader skill and its professional benefit. Review the actual wording against the notes before using a draft.
 
 ## Try the fictional tracker
 
@@ -194,16 +217,20 @@ The local extraction model returns three lists from this one cell.
 
 Only the first two lists go to the email writer. Once Gmail confirms creation, the recruiter sees **Draft created** in the tracker and reviews the email in Gmail as usual.
 
-**Subject — Your Data Engineer application**
+**Subject — An update on your Data Engineer application**
 
 > Hi Sam,
 >
-> Thank you for taking the time to interview with us. We’ve decided not to move forward with your Data Engineer application.
+> Thank you for your interest in the Data Engineer role and for taking the time to interview with us. It was a pleasure to learn more about your experience.
+>
+> Unfortunately, we've decided not to move forward with your application at this time.
 >
 > We appreciated your SQL and data visualization skills. Further developing your data validation skills could help you produce more reliable analyses and prepare you for similar roles in the future.
 >
-> Best,
-> The recruiting team
+> Thank you again for considering us. We wish you every success in your job search.
+>
+> Warm regards,
+> The Recruiting Team
 
 The draft suggests a concrete improvement without claiming it caused the rejection. If the notes record only strengths, the email can acknowledge those strengths without inventing a weakness. If the notes contain no usable evidence, the assistant prepares a short thank-you and decision for review.
 
@@ -216,7 +243,8 @@ Use Python 3.11+, LangGraph, Pydantic v2 and SQLite. Validate inputs and model r
 | Application | Source, tracker ID, application ID, first name, position, decision, notes, email, feedback status and existing draft reference. Map human-readable headers to stable internal fields. |
 | FeedbackState | Start with `change` from `DecisionChange`. The eligibility node adds `outcome` and `reason`. Later nodes add `feedback` from `email_input()` and `receipt` from `DraftReceipt.model_dump(mode="json")`. |
 | Model output — SanitizedFeedback | Three required lists of strings. Use `safe_strengths` and `safe_growth_areas` for drafting. Keep `flagged_notes_removed` local to the screening step.
-| Model output — EmailDraft | Require only `email_subject` and `email_body`. Reject header line breaks and links. The tracker supplies the recipient separately. |
+| Model output — feedback | Return recognition and guidance separately. Omit content for unsupported categories. |
+| EmailDraft | Require only `email_subject` and `email_body`. Reject header line breaks and links. The tracker supplies the recipient separately. |
 | DraftReceipt | Store the confirmed draft ID and optional Gmail link. Mark every confirmed draft **Draft created**. HR reviews every message before sending. |
 
 Use the Pydantic validation schema for each model response. Require strict types, bounded lengths and no extra fields. Empty lists are valid. Reject flagged remarks repeated in the safe lists. Retry malformed output once, then hold for review.

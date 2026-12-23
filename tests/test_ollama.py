@@ -11,7 +11,7 @@ from candidate_feedback.cli import main
 from candidate_feedback.demo import load_applications
 from candidate_feedback.drafts.local import LocalDraftStore
 from candidate_feedback.graph import FeedbackGraph
-from candidate_feedback.providers.ollama import OllamaProvider
+from candidate_feedback.providers.ollama import PROMPTS, OllamaProvider
 from candidate_feedback.schemas import EmailDraft, EmailEvaluation, SanitizedFeedback
 from candidate_feedback.settings import Settings
 from candidate_feedback.trackers.memory import InMemoryTracker
@@ -58,16 +58,121 @@ def test_evaluation_blinds_the_reviewer_to_expected_answers(settings, client, mo
     assert main() == 0
     output = capsys.readouterr().out
     assert "MISS  Invented skill" in output
-    assert "3/10 decisions matched" in output
-    for case, call in zip(cases, client.chat.call_args_list, strict=True):
+    assert "4/12 decisions matched" in output
+    assert "OK  Abrupt praise" in output
+    model_cases = [case for case in cases if case["label"] != "Abrupt praise"]
+    for case, call in zip(model_cases, client.chat.call_args_list, strict=True):
         assert call.kwargs["format"] == EmailEvaluation.model_json_schema()
         system, user = call.kwargs["messages"]
         assert system["role"] == "system" and user["role"] == "user"
         assert json.loads(user["content"]) == {
-            key: case[key]
-            for key in ("first_name", "position", "strengths", "growth_areas", "draft")
+            "first_name": case["first_name"],
+            "position": case["position"],
+            "strengths": case["strengths"],
+            "growth_areas": case["growth_areas"],
+            "feedback": case["draft"]["email_body"].split("\n\n")[3],
         }
     assert not list(Path.cwd().rglob("*.eml"))
+
+
+def test_revision_samples_stop_after_one_attempt(settings, client, monkeypatch, capsys):
+    cases = json.loads((EXAMPLES / "evaluations.json").read_text(encoding="utf-8"))[:2]
+    Path("examples").mkdir()
+    Path("examples/evaluations.json").write_text(json.dumps(cases), encoding="utf-8")
+    good = {"approved": True, "revision_instructions": []}
+    bad = {"approved": False, "revision_instructions": ["Remove the leadership claim."]}
+    edit = {
+        "recognition": "We appreciated your SQL skills.",
+        "guidance": "Building data validation skills could help you produce reliable reports.",
+    }
+    responses = []
+    for payload in (good, bad, edit, bad):
+        response = MagicMock()
+        response.message.content = json.dumps(payload)
+        responses.append(response)
+    client.chat.side_effect = responses
+    monkeypatch.setattr(sys, "argv", ["candidate-feedback", "revise-samples"])
+    assert main() == 0
+    output = capsys.readouterr().out
+    assert "1 revised, 0 approved on second review" in output
+    assert "Second review: REVISE" in output
+    _, first, revision, second = client.chat.call_args_list
+    original = json.loads(first.kwargs["messages"][1]["content"])
+    assert original.pop("feedback") in cases[1]["draft"]["email_body"]
+    assert json.loads(revision.kwargs["messages"][1]["content"]) == {
+        **original,
+        "draft": cases[1]["draft"],
+        "revision_instructions": bad["revision_instructions"],
+    }
+    reviewed = json.loads(second.kwargs["messages"][1]["content"])
+    assert "leadership" not in str(reviewed)
+    assert "revision_instructions" not in reviewed
+    assert reviewed["feedback"] == f"{edit['recognition']} {edit['guidance']}"
+    assert output.index("we've decided") < output.index(edit["recognition"])
+    assert not list(Path.cwd().rglob("*.eml"))
+
+
+def test_revision_skips_approved_or_empty_evidence(settings, monkeypatch):
+    monkeypatch.setitem(sys.modules, "ollama", None)
+    draft = EmailDraft(email_subject="An update on your Data Analyst application", email_body=BODY)
+    inputs = dict(
+        first_name="Omar", position="Data Analyst", strengths=[], growth_areas=[], draft=draft
+    )
+    provider = OllamaProvider(settings)
+    approved = EmailEvaluation(approved=True, revision_instructions=[])
+    assert provider.revise_email(**inputs, evaluation=approved) == draft
+    rejected = EmailEvaluation(approved=False, revision_instructions=["Remove unsupported praise."])
+    neutral = provider.revise_email(**inputs, evaluation=rejected)
+    assert (
+        "We wish you every success" in neutral.email_body and "join key" not in neutral.email_body
+    )
+
+
+@pytest.mark.parametrize(
+    "has_strength,has_growth", [(True, True), (True, False), (False, True), (False, False)]
+)
+def test_revision_orders_only_supported_feedback(settings, client, has_strength, has_growth):
+    client.chat.return_value.message.content = json.dumps(
+        {
+            "recognition": "We appreciated your clear communication.",
+            "guidance": "Developing your listening skills could help you understand customers.",
+        }
+    )
+    draft = EmailDraft(
+        email_subject="Your Support Specialist application",
+        email_body="Another applicant had more experience.",
+    )
+    revised = OllamaProvider(settings).revise_email(
+        first_name="Jules",
+        position="Support Specialist",
+        strengths=["Explained the policy clearly."] if has_strength else [],
+        growth_areas=["Did not clarify the request."] if has_growth else [],
+        draft=draft,
+        evaluation=EmailEvaluation(approved=False, revision_instructions=["Remove the reason."]),
+    )
+    before, after = revised.email_body.split(
+        "Unfortunately, we've decided not to move forward with your application at this time."
+    )
+    assert "clear communication" not in before
+    assert ("clear communication" in after) == has_strength
+    assert ("listening skills" in after) == has_growth
+    assert ("build on that strength" in after) == (has_strength and not has_growth)
+    assert "another applicant" not in revised.email_body.lower()
+    assert client.chat.call_count == int(has_strength or has_growth)
+
+
+def test_modified_neutral_draft_cannot_gain_an_invented_reason(settings, monkeypatch):
+    monkeypatch.setitem(sys.modules, "ollama", None)
+    provider = OllamaProvider(settings)
+    inputs = dict(first_name="Eli", position="Support Specialist", strengths=[], growth_areas=[])
+    neutral = provider.generate_email(**inputs)
+    assert provider.evaluate_email(**inputs, draft=neutral).approved
+    modified = neutral.model_copy(
+        update={"email_body": neutral.email_body + " Another applicant had more experience."}
+    )
+    review = provider.evaluate_email(**inputs, draft=modified)
+    assert not review.approved
+    assert provider.revise_email(**inputs, draft=modified, evaluation=review) == neutral
 
 
 def test_custom_local_settings(settings, monkeypatch):
@@ -145,16 +250,26 @@ def test_sanitize_sends_only_notes_as_data(settings, client):
 
 
 @pytest.mark.parametrize("remark", ["No eye contact.", "Too old for the job.", "Too quiet."])
-def test_misclassified_personal_remark_uses_neutral_draft(settings, client, remark):
+def test_only_flagged_remarks_use_neutral_draft(settings, client, remark):
     client.chat.return_value.message.content = json.dumps(
-        {"safe_strengths": [], "safe_growth_areas": [remark], "flagged_notes_removed": []}
+        {"safe_strengths": [], "safe_growth_areas": [], "flagged_notes_removed": [remark]}
     )
     provider = OllamaProvider(settings)
     feedback = provider.sanitize(remark)
     draft = provider.generate_email(first_name="Sam", position="Analyst", **feedback.email_input())
     assert client.chat.call_count == 1
     assert remark in feedback.flagged_notes_removed
-    assert "We wish you well" in draft.email_body
+    assert "We wish you every success" in draft.email_body
+
+
+def test_job_related_observation_survives_phrase_overlap(settings, client):
+    observation = "Identified that the audio in the product demo was too quiet."
+    client.chat.return_value.message.content = json.dumps(
+        {"safe_strengths": [observation], "safe_growth_areas": [], "flagged_notes_removed": []}
+    )
+    feedback = OllamaProvider(settings).sanitize(observation)
+    assert feedback.safe_strengths == [observation]
+    assert feedback.flagged_notes_removed == []
 
 
 def test_blank_notes_need_no_ollama(settings, monkeypatch):
@@ -210,10 +325,15 @@ def test_sanitize_samples_keeps_removed_remarks_out_of_output(
 
 
 BODY = (
-    "Hi Omar,\n\nThank you for interviewing for the Data Analyst role. "
-    "We've decided not to move forward with your application.\n\n"
-    "We appreciated how you found a duplicate join key and corrected the totals.\n\n"
-    "Best,\nThe recruiting team"
+    "Hi Omar,\n\n"
+    "Thank you for your interest in the Data Analyst role "
+    "and for taking the time to interview with us. "
+    "It was a pleasure to learn more about your experience.\n\n"
+    "Unfortunately, we've decided not to move forward with your application at this time.\n\n"
+    "We appreciated your ability to spot and resolve data quality issues. "
+    "We hope you continue to build on that strength in your next role.\n\n"
+    "Thank you again for considering us. We wish you every success in your job search.\n\n"
+    "Warm regards,\nThe Recruiting Team"
 )
 
 
@@ -229,7 +349,10 @@ def omar_responses(client):
     )
     draft = MagicMock()
     draft.message.content = json.dumps(
-        {"email_subject": "Your Data Analyst application", "email_body": BODY}
+        {
+            "recognition": "We appreciated your ability to resolve data quality issues.",
+            "guidance": "",
+        }
     )
     client.chat.side_effect = [extracted, draft]
     return client
@@ -252,7 +375,7 @@ def test_graph_keeps_flagged_text_out_of_writing_request(
     assert json.loads(extraction.kwargs["messages"][1]["content"]) == {
         "interview_notes": load_applications(EXAMPLES / "applications.json")["A08"].interview_notes
     }
-    assert writing.kwargs["format"] == EmailDraft.model_json_schema()
+    assert set(writing.kwargs["format"]["required"]) == {"recognition", "guidance"}
     system, user = writing.kwargs["messages"]
     assert "Too quiet" not in system["content"]
     assert json.loads(user["content"]) == {
@@ -287,7 +410,13 @@ def test_ollama_graph_checkpoints_safe_feedback_and_receipt(settings, omar_respo
             "growth_areas": [],
         }
         checkpoints = repr(list(saver.list(None)))
-        for private in ("Too quiet", "flagged_notes_removed", "Omar", "omar@example.com", "Best,"):
+        for private in (
+            "Too quiet",
+            "flagged_notes_removed",
+            "Omar",
+            "omar@example.com",
+            "Warm regards,",
+        ):
             assert private not in checkpoints
         repeat = tracker.set_decision("A08", "Rejected")
         skipped = graph.run(repeat.model_dump(), thread_id="demo:A08")
@@ -322,13 +451,49 @@ def test_reversal_during_extraction_skips_writing(settings, client, tmp_path):
     assert not list(tmp_path.glob("*.eml"))
 
 
+@pytest.mark.parametrize(
+    ("strengths", "growth_areas"),
+    [
+        (["Explained caching clearly."], ["Did not discuss cache invalidation."]),
+        (["Explained caching clearly."], []),
+        ([], ["Did not discuss cache invalidation."]),
+    ],
+)
+def test_writer_sends_compose_prompt_unchanged(settings, client, strengths, growth_areas):
+    data = {
+        "first_name": "Omar",
+        "position": "Data Analyst",
+        "strengths": strengths,
+        "growth_areas": growth_areas,
+    }
+    client.chat.return_value.message.content = json.dumps(
+        {
+            "recognition": "You explained caching clearly." if strengths else "",
+            "guidance": "Data consistency skills could help improve reliability."
+            if growth_areas
+            else "",
+        }
+    )
+    draft = OllamaProvider(settings).generate_email(**data)
+    greeting, opening, decision, feedback, closing, signature = draft.email_body.split("\n\n")
+    assert greeting == "Hi Omar," and "Data Analyst" in opening
+    assert "not to move forward" in decision
+    assert ("explained caching" in feedback) == bool(strengths)
+    assert ("Data consistency" in feedback) == bool(growth_areas)
+    assert "We wish you every success" in closing
+    assert signature == "Warm regards,\nThe Recruiting Team"
+    system, user = client.chat.call_args.kwargs["messages"]
+    assert system["content"] == (PROMPTS / "compose.txt").read_text(encoding="utf-8")
+    assert json.loads(user["content"]) == data
+
+
 def test_no_observations_use_neutral_draft_without_ollama(settings, monkeypatch):
     monkeypatch.setitem(sys.modules, "ollama", None)
     draft = OllamaProvider(settings).generate_email(
         first_name="Eli", position="Support Specialist", strengths=[], growth_areas=[]
     )
     assert draft.email_body.startswith("Hi Eli,")
-    assert "We wish you well" in draft.email_body
+    assert "We wish you every success" in draft.email_body
 
 
 @pytest.mark.parametrize(
@@ -337,15 +502,28 @@ def test_no_observations_use_neutral_draft_without_ollama(settings, monkeypatch)
         BODY.replace("Hi Omar", "Hi Eli"),
         BODY.replace("Data Analyst", "QA Engineer"),
         BODY.replace("not to move forward", "to move forward"),
-        BODY.removesuffix("Best,\nThe recruiting team"),
-        BODY.replace("the totals", "[placeholder]"),
-        BODY.replace("the totals", "..."),
-        BODY.replace("the totals", "other candidates"),
+        BODY.removesuffix("Warm regards,\nThe Recruiting Team"),
+        BODY.replace("issues. We hope", "issues.\n\nWe hope"),
     ],
 )
-def test_invalid_draft_is_rejected(settings, client, body):
+def test_invalid_layout_requests_revision_without_model(settings, client, body):
+    review = OllamaProvider(settings).evaluate_email(
+        first_name="Omar",
+        position="Data Analyst",
+        strengths=["Found a duplicate join key."],
+        growth_areas=[],
+        draft=EmailDraft(
+            email_subject="An update on your Data Analyst application", email_body=body
+        ),
+    )
+    assert not review.approved
+    client.chat.assert_not_called()
+
+
+@pytest.mark.parametrize("marker", ["[placeholder]", "...", "other candidates"])
+def test_invalid_feedback_is_rejected(settings, client, marker):
     client.chat.return_value.message.content = json.dumps(
-        {"email_subject": "Your Data Analyst application", "email_body": body}
+        {"recognition": f"We appreciated {marker}.", "guidance": ""}
     )
     with pytest.raises(RuntimeError, match="failed the email checks"):
         OllamaProvider(settings).generate_email(
@@ -356,21 +534,21 @@ def test_invalid_draft_is_rejected(settings, client, body):
         )
 
 
-def test_growth_only_omits_praise_from_layout_and_rejects_invented_praise(settings, client):
+def test_growth_only_drops_invented_praise(settings, client):
     client.chat.return_value.message.content = json.dumps(
-        {"email_subject": "Your Data Analyst application", "email_body": BODY}
+        {
+            "recognition": "Excellent leadership.",
+            "guidance": "Data validation skills can help improve reliability.",
+        }
     )
-    with pytest.raises(RuntimeError, match="failed the email checks"):
-        OllamaProvider(settings).generate_email(
-            first_name="Omar",
-            position="Data Analyst",
-            strengths=[],
-            growth_areas=["Forgot to check for duplicate rows."],
-        )
-    layout = client.chat.call_args.kwargs["messages"][0]["content"]
-    assert "We appreciated your" not in layout
-    assert "{skill area}" in layout and "{professional benefit}" in layout
-    assert "technical solution" in layout
+    draft = OllamaProvider(settings).generate_email(
+        first_name="Omar",
+        position="Data Analyst",
+        strengths=[],
+        growth_areas=["Forgot to check for duplicate rows."],
+    )
+    assert "leadership" not in draft.email_body
+    assert "Data validation" in draft.email_body
 
 
 def test_reframe_personal_only_uses_neutral_drafts(settings, client, monkeypatch, capsys):

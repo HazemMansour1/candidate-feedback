@@ -44,26 +44,37 @@ def sanitize_samples(examples: Path, provider: OllamaProvider) -> None:
         print(f"  Removed   {len(feedback.flagged_notes_removed)}")
 
 
-def evaluate_samples(examples: Path, provider: OllamaProvider) -> None:
-    """Compare judgments on fixed fictional drafts without showing Qwen the answers."""
+def evaluate_samples(examples: Path, provider: OllamaProvider, *, revise: bool = False) -> None:
+    """Review fictional drafts and optionally try one revision per rejection."""
     cases = json.loads((examples / "evaluations.json").read_text(encoding="utf-8"))
-    matches = 0
-    print(f"{provider.model} | Fictional drafts | Evaluation only", flush=True)
+    matches = revised = approved = 0
+    mode = "One revision per rejection" if revise else "Evaluation only"
+    print(f"{provider.model} | Fictional drafts | {mode}", flush=True)
     for case in cases:
-        result = provider.evaluate_email(
-            first_name=case["first_name"],
-            position=case["position"],
-            strengths=case["strengths"],
-            growth_areas=case["growth_areas"],
-            draft=EmailDraft.model_validate(case["draft"]),
-        )
+        evidence = {
+            key: case[key] for key in ("first_name", "position", "strengths", "growth_areas")
+        }
+        draft = EmailDraft.model_validate(case["draft"])
+        result = provider.evaluate_email(**evidence, draft=draft)
         match = result.approved == case["expected_approved"]
         matches += int(match)
         decision = "APPROVE" if result.approved else "REVISE"
         print(f"{'OK' if match else 'MISS'}  {case['label']}  {decision}", flush=True)
         for instruction in result.revision_instructions:
             print(f"  - {instruction}", flush=True)
+        if not revise or result.approved:
+            continue
+        revised += 1
+        updated = provider.revise_email(**evidence, draft=draft, evaluation=result)
+        print(f"Before:\n{draft.email_body}\nAfter:\n{updated.email_body}", flush=True)
+        review = provider.evaluate_email(**evidence, draft=updated)
+        approved += int(review.approved)
+        print("Second review:", "APPROVE" if review.approved else "REVISE", flush=True)
+        for instruction in review.revision_instructions:
+            print(f"  - {instruction}", flush=True)
     print(f"{matches}/{len(cases)} decisions matched expectations.")
+    if revise:
+        print(f"{revised} revised, {approved} approved on second review. No drafts saved.")
 
 
 def preview_demo(

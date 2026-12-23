@@ -46,6 +46,7 @@ def main() -> int:
     demo.add_argument("--ollama", action="store_true", help="Use local Ollama for both model calls")
     commands.add_parser("sanitize-samples", help="Test local Ollama on fictional interview notes")
     commands.add_parser("evaluate-samples", help="Review fixed fictional drafts with Ollama")
+    commands.add_parser("revise-samples", help="Revise rejected examples once and review again")
     compose = commands.add_parser("compose-samples", help="Write local sample drafts with Ollama")
     compose.add_argument(
         "--reframe", action="store_true", help="Try personal comments and blunt task feedback"
@@ -71,8 +72,12 @@ def main() -> int:
         elif args.command == "sanitize-samples":
             sanitize_samples(Path("examples"), OllamaProvider(Settings()))
             return 0
-        elif args.command == "evaluate-samples":
-            evaluate_samples(Path("examples"), OllamaProvider(Settings()))
+        elif args.command in ("evaluate-samples", "revise-samples"):
+            evaluate_samples(
+                Path("examples"),
+                OllamaProvider(Settings()),
+                revise=args.command == "revise-samples",
+            )
             return 0
         elif args.command == "compose-samples":
             settings = Settings()
