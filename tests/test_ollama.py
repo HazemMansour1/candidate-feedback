@@ -5,11 +5,18 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+from langgraph.checkpoint.sqlite import SqliteSaver
 
 from candidate_feedback.cli import main
+from candidate_feedback.demo import load_applications
+from candidate_feedback.drafts.local import LocalDraftStore
+from candidate_feedback.graph import FeedbackGraph
 from candidate_feedback.providers.ollama import OllamaProvider
 from candidate_feedback.schemas import EmailDraft, SanitizedFeedback
 from candidate_feedback.settings import Settings
+from candidate_feedback.trackers.memory import InMemoryTracker
+
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
 
 @pytest.fixture
@@ -176,18 +183,12 @@ BODY = (
 )
 
 
-def test_compose_samples_keeps_flagged_text_out_of_writing_request(
-    settings, client, monkeypatch, capsys
-):
-    Path("examples").mkdir()
-    shutil.copy(Path(__file__).resolve().parents[1] / "examples/applications.json", "examples")
-    monkeypatch.setattr("candidate_feedback.demo.REJECT_IDS", {"A08"})
-    monkeypatch.setattr(sys, "argv", ["candidate-feedback", "compose-samples"])
-    strength = "Found a duplicate join key and corrected the totals."
+@pytest.fixture
+def omar_responses(client):
     extracted = MagicMock()
     extracted.message.content = json.dumps(
         {
-            "safe_strengths": [strength],
+            "safe_strengths": ["Found a duplicate join key and corrected the totals."],
             "safe_growth_areas": [],
             "flagged_notes_removed": ["Too quiet for our team."],
         }
@@ -197,23 +198,92 @@ def test_compose_samples_keeps_flagged_text_out_of_writing_request(
         {"email_subject": "Your Data Analyst application", "email_body": BODY}
     )
     client.chat.side_effect = [extracted, draft]
+    return client
+
+
+@pytest.mark.parametrize(
+    ("command", "directory"),
+    [(["compose-samples"], "ollama-drafts"), (["demo", "--ollama"], "graph-drafts")],
+)
+def test_graph_keeps_flagged_text_out_of_writing_request(
+    settings, omar_responses, monkeypatch, capsys, command, directory
+):
+    Path("examples").mkdir()
+    shutil.copy(EXAMPLES / "applications.json", "examples")
+    monkeypatch.setattr("candidate_feedback.demo.REJECT_IDS", {"A08"})
+    monkeypatch.setattr(sys, "argv", ["candidate-feedback", *command])
 
     assert main() == 0
-    extraction, writing = client.chat.call_args_list
-    assert "Too quiet" in extraction.kwargs["messages"][1]["content"]
+    extraction, writing = omar_responses.chat.call_args_list
+    assert json.loads(extraction.kwargs["messages"][1]["content"]) == {
+        "interview_notes": load_applications(EXAMPLES / "applications.json")["A08"].interview_notes
+    }
     assert writing.kwargs["format"] == EmailDraft.model_json_schema()
     system, user = writing.kwargs["messages"]
     assert "Too quiet" not in system["content"]
     assert json.loads(user["content"]) == {
         "first_name": "Omar",
         "position": "Data Analyst",
-        "strengths": [strength],
+        "strengths": ["Found a duplicate join key and corrected the totals."],
         "growth_areas": [],
     }
     output = capsys.readouterr().out
     assert "local-A08.eml" in output and "Too quiet" not in output and "Omar" not in output
-    assert (Path("ollama-drafts") / "local-A08.eml").is_file()
+    assert "1 eligible, 7 skipped" in output
+    assert (Path(directory) / "local-A08.eml").is_file()
     assert not Path("drafts").exists()
+
+
+def test_ollama_graph_checkpoints_safe_feedback_and_receipt(settings, omar_responses):
+    tracker = InMemoryTracker(load_applications(EXAMPLES / "applications.json"))
+    change = tracker.set_decision("A08", "Rejected")
+    with SqliteSaver.from_conn_string(":memory:") as saver:
+        graph = FeedbackGraph(
+            saver,
+            tracker=tracker,
+            provider=OllamaProvider(settings),
+            drafts=LocalDraftStore(Path("drafts")),
+        )
+        state = graph.run(change.model_dump(), thread_id="demo:A08")
+        assert state["receipt"]["draft_id"] == "local-A08"
+        assert state["feedback"] == {
+            "strengths": ["Found a duplicate join key and corrected the totals."],
+            "growth_areas": [],
+        }
+        checkpoints = repr(list(saver.list(None)))
+        for private in ("Too quiet", "flagged_notes_removed", "Omar", "omar@example.com", "Best,"):
+            assert private not in checkpoints
+        repeat = tracker.set_decision("A08", "Rejected")
+        skipped = graph.run(repeat.model_dump(), thread_id="demo:A08")
+        assert skipped["outcome"] == "skip" and not skipped.get("receipt")
+        assert omar_responses.chat.call_count == 2
+
+
+def test_reversal_during_extraction_skips_writing(settings, client, tmp_path):
+    tracker = InMemoryTracker(load_applications(EXAMPLES / "applications.json"))
+    change = tracker.set_decision("A03", "Rejected")
+
+    def reverse_decision(**kwargs):
+        tracker.set_decision("A03", "Interviewing")
+        response = MagicMock()
+        response.message.content = json.dumps(
+            {
+                "safe_strengths": ["Explained caching clearly."],
+                "safe_growth_areas": [],
+                "flagged_notes_removed": [],
+            }
+        )
+        return response
+
+    client.chat.side_effect = reverse_decision
+    graph = FeedbackGraph(
+        tracker=tracker, provider=OllamaProvider(settings), drafts=LocalDraftStore(tmp_path)
+    )
+    state = graph.run(change.model_dump(), thread_id="demo:A03")
+    assert state["outcome"] == "skip"
+    assert "feedback" not in state and "receipt" not in state
+    assert client.chat.call_count == 1
+    assert not list(tmp_path.glob("*.eml"))
 
 
 def test_no_observations_use_neutral_draft_without_ollama(settings, monkeypatch):
@@ -269,7 +339,7 @@ def test_growth_only_omits_praise_from_layout_and_rejects_invented_praise(settin
 def test_reframe_personal_only_uses_neutral_drafts(settings, client, monkeypatch, capsys):
     examples = Path("examples")
     examples.mkdir()
-    source = Path(__file__).resolve().parents[1] / "examples/reframing.json"
+    source = EXAMPLES / "reframing.json"
     rows = json.loads(source.read_text(encoding="utf-8"))[:3]
     (examples / "reframing.json").write_text(json.dumps(rows), encoding="utf-8")
     responses = []

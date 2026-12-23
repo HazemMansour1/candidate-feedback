@@ -67,8 +67,10 @@ class OllamaProvider:
         except ValueError:
             raise RuntimeError("Ollama returned an invalid structured response.") from None
 
-    def sanitize(self, interview_notes: str) -> SanitizedFeedback:
-        """Extract observations locally. Blank notes need no model call."""
+    def sanitize(
+        self, interview_notes: str, *, application_id: str | None = None
+    ) -> SanitizedFeedback:
+        """Only replay uses the application ID. Send only the notes to Ollama."""
         if not interview_notes.strip():
             return SanitizedFeedback(
                 safe_strengths=[], safe_growth_areas=[], flagged_notes_removed=[]

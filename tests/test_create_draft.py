@@ -54,10 +54,11 @@ def test_reversal_during_composition_prevents_saving(tmp_path, monkeypatch):
         tracker.set_decision("A02", "Interviewing")
         return compose_draft(**kwargs)
 
-    monkeypatch.setattr("candidate_feedback.nodes.compose_draft", reverse_decision)
+    provider = ReplayProvider(EXAMPLES / "feedback.json")
+    monkeypatch.setattr(provider, "generate_email", reverse_decision)
     graph = FeedbackGraph(
         tracker=tracker,
-        provider=ReplayProvider(EXAMPLES / "feedback.json"),
+        provider=provider,
         drafts=LocalDraftStore(tmp_path),
     )
     result = graph.run(change.model_dump(), thread_id="demo:A02")

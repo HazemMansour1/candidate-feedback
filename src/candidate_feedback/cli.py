@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from langgraph.checkpoint.sqlite import SqliteSaver
 from pydantic import ValidationError
 
-from candidate_feedback.demo import compose_samples, preview_demo, sanitize_samples
+from candidate_feedback.demo import preview_demo, sanitize_samples
 from candidate_feedback.graph import FeedbackGraph
 from candidate_feedback.providers.ollama import OllamaProvider
 from candidate_feedback.schemas import DecisionChange
@@ -42,7 +42,8 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     check = commands.add_parser("check", help="Verify the environment and SQLite recovery")
     check.add_argument("--ollama", action="store_true", help="Also test the local Ollama model")
-    commands.add_parser("demo", help="Save unaddressed local drafts for fictional applications")
+    demo = commands.add_parser("demo", help="Run the LangGraph workflow on fictional applications")
+    demo.add_argument("--ollama", action="store_true", help="Use local Ollama for both model calls")
     commands.add_parser("sanitize-samples", help="Test local Ollama on fictional interview notes")
     compose = commands.add_parser("compose-samples", help="Write local sample drafts with Ollama")
     compose.add_argument(
@@ -71,15 +72,20 @@ def main() -> int:
             return 0
         elif args.command == "compose-samples":
             settings = Settings()
-            compose_samples(
+            preview_demo(
                 Path("examples"),
-                OllamaProvider(settings),
                 settings.runtime_dir / ("reframed-drafts" if args.reframe else "ollama-drafts"),
+                ollama=OllamaProvider(settings),
                 reframe=args.reframe,
             )
             return 0
         elif args.command == "demo":
-            preview_demo(Path("examples"), Settings().runtime_dir / "drafts")
+            settings = Settings()
+            preview_demo(
+                Path("examples"),
+                settings.runtime_dir / ("graph-drafts" if args.ollama else "drafts"),
+                ollama=OllamaProvider(settings) if args.ollama else None,
+            )
             return 0
         else:
             event = DecisionChange.model_validate_json(args.event.read_bytes())

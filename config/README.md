@@ -18,7 +18,7 @@ without contacting the configured services.
 | --- | --- | --- |
 | `FEEDBACK_RUNTIME_DIR` | `runs` | Parent directory for local demo drafts and the temporary SQLite check |
 | `FEEDBACK_OLLAMA_HOST` | `http://127.0.0.1:11434` | Local Ollama endpoint on the same machine |
-| `FEEDBACK_OLLAMA_MODEL` | `qwen3:4b` | Installed local model for the optional inference check |
+| `FEEDBACK_OLLAMA_MODEL` | `qwen3:4b` | Local model for the connection check, sanitization and writing |
 | `FEEDBACK_SHEET_TAB` | `Applications` | Planned Google Sheets tab |
 
 ## Environment choices
@@ -46,6 +46,10 @@ This sends a fixed arithmetic question to the local model and checks the
 structured response with Pydantic. It reads no application data. The first
 request may take longer while Ollama loads the model. If it times out,
 use `ollama ps` to inspect the running models.
+
+Run `uv run --no-sync candidate-feedback demo --ollama` to try the
+[full graph](../docs/implementation-plan.md#run-the-langgraph-demo-with-qwen)
+on the fictional tracker. Open the unsent drafts in `runs/graph-drafts/`.
 
 To run the [fictional notes test](../docs/implementation-plan.md#inspect-qwens-feedback),
 use `uv run --no-sync candidate-feedback sanitize-samples`. It creates no drafts.

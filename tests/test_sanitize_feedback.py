@@ -54,7 +54,9 @@ def test_repeated_rejection_skips_replay_and_old_feedback(tmp_path, tracker, pro
         repeated = tracker.set_decision("A02", "Rejected")
         skipped = graph.run(repeated.model_dump(), thread_id="demo:A02")
         assert skipped["outcome"] == "skip"
-        replay.sanitize.assert_called_once_with("A02")
+        replay.sanitize.assert_called_once_with(
+            application_id="A02", interview_notes=tracker.get_application("A02").interview_notes
+        )
         assert not skipped.get("feedback")
 
 
@@ -68,7 +70,9 @@ def test_unsafe_or_missing_notes_yield_empty_feedback(app_id, tracker, provider)
     if app_id == "A05":
         replay.sanitize.assert_not_called()
     else:
-        replay.sanitize.assert_called_once_with("A04")
+        replay.sanitize.assert_called_once_with(
+            application_id="A04", interview_notes=tracker.get_application("A04").interview_notes
+        )
 
 
 def test_reversed_decision_stops_before_replay(tracker):

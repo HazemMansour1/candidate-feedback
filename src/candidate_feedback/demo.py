@@ -43,10 +43,14 @@ def sanitize_samples(examples: Path, provider: OllamaProvider) -> None:
         print(f"  Removed   {len(feedback.flagged_notes_removed)}")
 
 
-def compose_samples(
-    examples: Path, provider: OllamaProvider, drafts_dir: Path, *, reframe: bool = False
+def preview_demo(
+    examples: Path,
+    drafts_dir: Path,
+    *,
+    ollama: OllamaProvider | None = None,
+    reframe: bool = False,
 ) -> None:
-    """Try the two model calls on fictional rejections without touching replay drafts."""
+    """Run the same three nodes for both local Qwen and offline replay."""
     applications = load_applications(
         examples / ("reframing.json" if reframe else "applications.json")
     )
@@ -54,40 +58,14 @@ def compose_samples(
     if not reject_ids.issubset(applications):
         raise ValueError("The demo edits do not match the example applications")
     tracker = InMemoryTracker(applications)
-    graph = FeedbackGraph()
-    drafts = LocalDraftStore(drafts_dir)
-    print(f"Fictional applications | {provider.model} | Local drafts only", flush=True)
-    for app_id in sorted(reject_ids):
-        change = tracker.set_decision(app_id, "Rejected")
-        state = graph.run(change.model_dump(), thread_id=f"sample:{app_id}")
-        if state["outcome"] == "skip":
-            continue
-        row = tracker.get_application(app_id)
-        feedback = provider.sanitize(row.interview_notes)
-        draft = provider.generate_email(
-            first_name=row.first_name, position=row.position, **feedback.email_input()
-        )
-        receipt = drafts.save(app_id, draft)
-        source = (
-            "Model" if feedback.safe_strengths or feedback.safe_growth_areas else "Neutral template"
-        )
-        print(f"{app_id}  {source}  ->  {receipt.draft_id}.eml", flush=True)
-    print(f"Drafts in {drafts_dir}. Recipient fields are blank. No messages sent.")
-
-
-def preview_demo(examples: Path, drafts_dir: Path) -> None:
-    applications = load_applications(examples / "applications.json")
-    if not REJECT_IDS.issubset(applications):
-        raise ValueError("The demo edits do not match the example applications")
-
-    tracker = InMemoryTracker(applications)
-    provider = ReplayProvider(examples / "feedback.json")
+    provider = ollama or ReplayProvider(examples / "feedback.json")
     drafts = LocalDraftStore(drafts_dir)
     graph = FeedbackGraph(tracker=tracker, provider=provider, drafts=drafts)
     eligible = 0
-    print("Offline demo | Simulated edits and hand-written feedback samples")
+    mode = ollama.model if ollama else "Offline demo"
+    print(f"LangGraph | {mode} | Fictional applications and local drafts", flush=True)
     for app_id in applications:
-        if app_id in REJECT_IDS:
+        if app_id in reject_ids:
             change = tracker.set_decision(app_id, "Rejected")
         else:
             row = tracker.get_application(app_id)
@@ -104,6 +82,6 @@ def preview_demo(examples: Path, drafts_dir: Path) -> None:
         detail = f"Strengths: {strengths}, growth areas: {growth}"
         if not strengths and not growth:
             detail = "Neutral template (no usable feedback)"
-        print(f"{app_id}  ELIGIBLE  {detail}  ->  {state['receipt']['draft_id']}.eml")
+        print(f"{app_id}  ELIGIBLE  {detail}  ->  {state['receipt']['draft_id']}.eml", flush=True)
     print(f"{eligible} eligible, {len(applications) - eligible} skipped")
     print(f"Local drafts in {drafts_dir}. Recipient fields are blank. No messages sent.")

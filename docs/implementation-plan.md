@@ -4,11 +4,27 @@
 
 The recruiter selects **Rejected** in Google Sheets. The agent prepares a draft in the recruiter's Gmail account and adds a link to the same application. The recruiter opens the draft in Gmail, edits it if needed and decides whether to send. There is no send action in the agent.
 
-**Step 2.4.3c** uses local `qwen3:4b` to sanitize notes and write rejection emails for fictional applicants. LangGraph checks eligibility. The sample command then calls the model directly. The separate `demo` command still replays hand-written feedback.
+**Step 2.4.3d** runs both Qwen calls inside LangGraph. The workflow currently uses an in-memory tracker and saves unaddressed drafts locally. The tracker update and Google integrations are still ahead.
 
-## Inspect Qwen's feedback
+## Run the LangGraph demo with Qwen
 
 After [checking the Ollama connection](../config/README.md#test-qwen-locally), run this from the project root.
+
+```powershell
+uv run --no-sync candidate-feedback demo --ollama
+```
+
+| Node | What happens |
+| --- | --- |
+| `check_application` | Skip applications without a new rejection or with feedback already tracked. |
+| `sanitize_feedback` | Read the current row and send only the notes to Qwen. Keep the strengths and growth areas in state. Blank notes skip extraction. |
+| `create_draft` | Start a fresh chat with the first name, role and two feedback lists. Use a neutral template if both lists are empty. Recheck the row before saving and return the draft receipt. |
+
+Expect five unsent files in `runs/graph-drafts/` and three skipped rows. Each run starts with the original fictional tracker. The graph checks for changes while the model is working. A reversal stops the draft. When using SQLite checkpoints, the recorded feedback can contain job-related excerpts, so treat it as private. The full notes field, removed remarks, recipient address and composed email stay out of state.
+
+The [offline demo](#try-the-fictional-tracker) uses the same graph with hand-written feedback. The sample commands below let you inspect individual parts of the workflow.
+
+## Inspect Qwen's feedback
 
 ```powershell
 uv run --no-sync candidate-feedback sanitize-samples
@@ -26,7 +42,7 @@ With Ollama running, use the following command from the project root.
 uv run --no-sync candidate-feedback compose-samples
 ```
 
-The command simulates five rejections. After extraction, a fresh chat receives only the first name, role, strengths and growth areas. The [writing prompt](../src/candidate_feedback/prompts/compose.txt) asks Qwen for a subject and body. When no observations remain, Python uses a neutral email and skips the writing call.
+This earlier command runs the same graph as `demo --ollama` and retains its original output folder. The [writing prompt](../src/candidate_feedback/prompts/compose.txt) asks Qwen for a subject and body.
 
 Open the unaddressed `.eml` files in `runs/ollama-drafts/`. Compare Noah's suggestion with his notes about cache invalidation. Priya and Eli should receive neutral drafts. Existing files are reused if identical and protected from overwrites if different. To compare runs, choose a fresh `FEEDBACK_RUNTIME_DIR`.
 
@@ -76,7 +92,7 @@ For nonempty notes, [ReplayProvider](../src/candidate_feedback/providers/replay.
 
 The `create_draft` node passes the first name, position and safe lists to a [plain-text template](../src/candidate_feedback/drafting.py). It uses a neutral message if the safe lists are empty or the feedback fails email validation. It rechecks the application before saving and returns only the receipt. The [local store](../src/candidate_feedback/drafts/local.py) reuses identical drafts. If the file differs, it stops so you can move your edited copy before rerunning.
 
-Changing the interview notes does not generate a new response. Keep the sample feedback in sync with the fictional applications and write each observation as a complete sentence addressed to the candidate. The demo runs entirely offline, without Ollama or Google.
+In offline replay, changing the interview notes does not generate a new response. Keep the sample feedback in sync with the fictional applications and write each observation as a complete sentence addressed to the candidate. Run `demo --ollama` to generate new feedback from the notes.
 
 To inspect just one trigger, run `uv run --no-sync candidate-feedback preview examples/rejected.json`.
 
