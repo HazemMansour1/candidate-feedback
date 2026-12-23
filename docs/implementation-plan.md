@@ -6,6 +6,23 @@ The recruiter selects **Rejected** in Google Sheets. The agent prepares a draft 
 
 **Step 2.5.3** tests one email revision and a second evaluation outside the four-node graph. The regular demo still saves local drafts and records receipts in memory.
 
+## Step 2.5.3a — Benchmark the evaluator
+
+With Ollama running and qwen3:4b installed, run this from the repository root.
+
+```powershell
+uv run --no-sync candidate-feedback benchmark
+```
+
+The [30 fictional cases](../examples/benchmark.json) use the standard email layout.
+Each gets one review with no revision. The evaluator sees the feedback and
+sanitized evidence, with the category and expected answer hidden. No drafts are saved.
+Keep these examples separate from prompt development.
+
+Check false approvals among the 24 flawed drafts and false rejections among the
+six valid drafts separately. Asking for revision every time would score 80%.
+Errors are excluded from the decision counts and cause a nonzero exit code.
+
 ## Try a single revision
 
 With [local Ollama](../config/README.md#test-qwen-locally) running, use the following command from the project root.
