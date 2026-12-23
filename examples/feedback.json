@@ -1,18 +1,18 @@
 {
   "A02": {
     "safe_strengths": [
-      "Wrote clear Python tests with pytest.",
-      "Isolated a flaky test by controlling the clock."
+      "You wrote clear Python tests with pytest.",
+      "We especially appreciated how you isolated a flaky test by controlling the clock."
     ],
     "safe_growth_areas": [],
     "flagged_notes_removed": []
   },
   "A03": {
     "safe_strengths": [
-      "Explained how caching works clearly."
+      "You gave a clear explanation of how caching works."
     ],
     "safe_growth_areas": [
-      "Describe when a cached response needs to be invalidated, for example after an update to the underlying data."
+      "To build on that answer, explain when to invalidate a cached response. For example, what should happen when the underlying data changes?"
     ],
     "flagged_notes_removed": []
   },
@@ -31,7 +31,7 @@
   },
   "A08": {
     "safe_strengths": [
-      "Found a duplicate join key and corrected the totals."
+      "We appreciated how you spotted the duplicate join key and corrected the totals."
     ],
     "safe_growth_areas": [],
     "flagged_notes_removed": [

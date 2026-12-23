@@ -30,7 +30,9 @@ def test_graph_persists_only_writer_feedback(tmp_path, tracker, provider):
         graph = FeedbackGraph(saver, tracker=tracker, provider=provider)
         result = graph.run(change.model_dump(), thread_id="demo:A08")
         assert result["feedback"] == {
-            "strengths": ["Found a duplicate join key and corrected the totals."],
+            "strengths": [
+                "We appreciated how you spotted the duplicate join key and corrected the totals."
+            ],
             "growth_areas": [],
         }
         for checkpoint in saver.list(None):

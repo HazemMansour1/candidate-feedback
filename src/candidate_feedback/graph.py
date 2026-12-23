@@ -4,7 +4,8 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langsmith import tracing_context
 
-from candidate_feedback.nodes import check_application, sanitize_feedback
+from candidate_feedback.drafts.local import LocalDraftStore
+from candidate_feedback.nodes import check_application, create_draft, sanitize_feedback
 from candidate_feedback.providers.replay import ReplayProvider
 from candidate_feedback.schemas import DecisionChange
 from candidate_feedback.state import FeedbackState
@@ -20,11 +21,12 @@ class FeedbackGraph:
         *,
         tracker: InMemoryTracker | None = None,
         provider: ReplayProvider | None = None,
+        drafts: LocalDraftStore | None = None,
     ):
         builder = StateGraph(FeedbackState)
         builder.add_node("check_application", check_application)
         builder.add_edge(START, "check_application")
-        if tracker is None and provider is None:
+        if tracker is None and provider is None and drafts is None:
             # The single-event preview has no tracker or feedback samples.
             builder.add_edge("check_application", END)
         elif tracker is None or provider is None:
@@ -38,7 +40,16 @@ class FeedbackGraph:
                 lambda state: state["outcome"],
                 {"eligible": "sanitize_feedback", "skip": END},
             )
-            builder.add_edge("sanitize_feedback", END)
+            if drafts is None:
+                builder.add_edge("sanitize_feedback", END)
+            else:
+                builder.add_node("create_draft", lambda state: create_draft(state, tracker, drafts))
+                builder.add_conditional_edges(
+                    "sanitize_feedback",
+                    lambda state: state["outcome"],
+                    {"eligible": "create_draft", "skip": END},
+                )
+                builder.add_edge("create_draft", END)
         self._graph = builder.compile(checkpointer=checkpointer)
 
     def run(self, event: dict[str, object], *, thread_id: str) -> FeedbackState:

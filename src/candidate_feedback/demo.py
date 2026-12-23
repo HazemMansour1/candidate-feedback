@@ -1,10 +1,12 @@
-"""Replay fictional tracker edits and hand-written model outputs offline."""
+"""Run the replay demo or inspect local model output on fictional applications."""
 
 from pathlib import Path
 
 from pydantic import TypeAdapter
 
+from candidate_feedback.drafts.local import LocalDraftStore
 from candidate_feedback.graph import FeedbackGraph
+from candidate_feedback.providers.ollama import OllamaProvider
 from candidate_feedback.providers.replay import ReplayProvider
 from candidate_feedback.schemas import Application
 from candidate_feedback.trackers.memory import InMemoryTracker
@@ -21,14 +23,35 @@ def load_applications(path: Path) -> dict[str, Application]:
     return applications
 
 
-def preview_demo(examples: Path) -> None:
+def sanitize_samples(examples: Path, provider: OllamaProvider) -> None:
+    """Inspect extraction on every fictional row independently of draft eligibility."""
+    applications = load_applications(examples / "applications.json")
+    print(
+        f"Testing {provider.model} on fictional notes only. No drafts will be created.", flush=True
+    )
+    for app_id, row in applications.items():
+        print(f"\n{app_id}", flush=True)
+        feedback = provider.sanitize(row.interview_notes)
+        if not row.interview_notes:
+            print("  Blank notes. No model call.")
+        elif not feedback.safe_strengths and not feedback.safe_growth_areas:
+            print("  No usable feedback.")
+        for text in feedback.safe_strengths:
+            print(f"  Strength  {text}")
+        for text in feedback.safe_growth_areas:
+            print(f"  Growth    {text}")
+        print(f"  Removed   {len(feedback.flagged_notes_removed)}")
+
+
+def preview_demo(examples: Path, drafts_dir: Path) -> None:
     applications = load_applications(examples / "applications.json")
     if not REJECT_IDS.issubset(applications):
         raise ValueError("The demo edits do not match the example applications")
 
     tracker = InMemoryTracker(applications)
     provider = ReplayProvider(examples / "feedback.json")
-    graph = FeedbackGraph(tracker=tracker, provider=provider)
+    drafts = LocalDraftStore(drafts_dir)
+    graph = FeedbackGraph(tracker=tracker, provider=provider, drafts=drafts)
     eligible = 0
     print("Offline demo | Simulated edits and hand-written feedback samples")
     for app_id in applications:
@@ -49,5 +72,6 @@ def preview_demo(examples: Path) -> None:
         detail = f"Strengths: {strengths}, growth areas: {growth}"
         if not strengths and not growth:
             detail = "Neutral template (no usable feedback)"
-        print(f"{app_id}  ELIGIBLE  {detail}")
+        print(f"{app_id}  ELIGIBLE  {detail}  ->  {state['receipt']['draft_id']}.eml")
     print(f"{eligible} eligible, {len(applications) - eligible} skipped")
+    print(f"Local drafts in {drafts_dir}. Recipient fields are blank. No messages sent.")

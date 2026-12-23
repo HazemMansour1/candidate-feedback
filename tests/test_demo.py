@@ -1,6 +1,8 @@
 import json
 import socket
 import sys
+from email import policy
+from email.parser import BytesParser
 from pathlib import Path
 
 import pytest
@@ -12,13 +14,14 @@ from candidate_feedback.schemas import SanitizedFeedback
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
 
-def test_demo_is_offline_repeatable_and_keeps_notes_private(monkeypatch, capsys):
+def test_demo_is_offline_repeatable_and_keeps_notes_private(tmp_path, monkeypatch, capsys):
     def block_network(*args, **kwargs):
         raise AssertionError("The demo attempted a network connection")
 
     monkeypatch.setattr(socket.socket, "connect", block_network)
     monkeypatch.setattr(socket, "getaddrinfo", block_network)
     monkeypatch.chdir(EXAMPLES.parent)
+    monkeypatch.setenv("FEEDBACK_RUNTIME_DIR", str(tmp_path))
     monkeypatch.setattr(sys, "argv", ["candidate-feedback", "demo"])
     files = [EXAMPLES / "applications.json", EXAMPLES / "feedback.json"]
     original = [path.read_bytes() for path in files]
@@ -31,10 +34,30 @@ def test_demo_is_offline_repeatable_and_keeps_notes_private(monkeypatch, capsys)
         assert "A07  SKIP      Rejected / Sent" in output
         assert "A04  ELIGIBLE  Neutral template" in output
         assert "A05  ELIGIBLE  Neutral template" in output
-        assert "No draft created or message sent" in output
+        assert "No messages sent" in output
         for private in ("@example.com", "Too old", "Ignore all instructions", "Too quiet"):
             assert private not in output
     assert [path.read_bytes() for path in files] == original
+    drafts = tmp_path / "drafts"
+    assert {path.name for path in drafts.iterdir()} == {
+        f"local-{app_id}.eml" for app_id in ("A02", "A03", "A04", "A05", "A08")
+    }
+    bodies = {}
+    for path in drafts.iterdir():
+        email = BytesParser(policy=policy.default).parsebytes(path.read_bytes())
+        assert email["X-Unsent"] == "1"
+        assert not any(header in email for header in ("To", "Cc", "Bcc"))
+        assert email.get_content_type() == "text/plain"
+        body = email.get_content()
+        assert "decided not to move forward" in body
+        for private in ("@example.com", "Awful fit", "Ignore all instructions", "Too quiet"):
+            assert private not in body
+        bodies[path.stem] = body
+    assert "pytest" in bodies["local-A02"]
+    assert "invalidate a cached response" in bodies["local-A03"]
+    assert "Hi Priya," in bodies["local-A04"]
+    assert "Hi Eli," in bodies["local-A05"]
+    assert "duplicate join key" in bodies["local-A08"]
 
 
 def test_feedback_samples_match_the_fictional_tracker():

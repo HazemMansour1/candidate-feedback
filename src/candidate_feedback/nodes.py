@@ -1,5 +1,7 @@
 """Workflow steps that read LangGraph state and return updates."""
 
+from candidate_feedback.drafting import compose_draft
+from candidate_feedback.drafts.local import LocalDraftStore
 from candidate_feedback.providers.replay import ReplayProvider
 from candidate_feedback.schemas import DecisionChange
 from candidate_feedback.state import FeedbackState
@@ -20,6 +22,8 @@ def check_application(state: FeedbackState) -> dict[str, object]:
     # A new event can reuse a checkpointed thread from a previous rejection.
     if "feedback" in state:
         update["feedback"] = {}
+    if "receipt" in state:
+        update["receipt"] = {}
     return update
 
 
@@ -37,3 +41,26 @@ def sanitize_feedback(
 
     feedback = provider.sanitize(row.application_id)
     return {"feedback": feedback.email_input()}
+
+
+def create_draft(
+    state: FeedbackState, tracker: InMemoryTracker, drafts: LocalDraftStore
+) -> dict[str, object]:
+    """Compose and save locally. Only the receipt enters the checkpoint."""
+    change = DecisionChange.model_validate(state["change"])
+    row = tracker.get_application(change.application_id)
+    feedback = state["feedback"]
+    draft = compose_draft(
+        first_name=row.first_name,
+        position=row.position,
+        strengths=feedback["strengths"],
+        growth_areas=feedback["growth_areas"],
+    )
+
+    # HR may have changed the application while the email was being written.
+    current = tracker.get_application(change.application_id)
+    if current != row or current.to_decision_change(change.previous_decision) != change:
+        return {"outcome": "skip", "reason": "Application changed before saving"}
+
+    receipt = drafts.save(row.application_id, draft)
+    return {"receipt": receipt.model_dump(mode="json")}

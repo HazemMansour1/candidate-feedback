@@ -4,7 +4,19 @@
 
 The recruiter selects **Rejected** in Google Sheets. The agent prepares a draft in the recruiter's Gmail account and adds a link to the same application. The recruiter opens the draft in Gmail, edits it if needed and decides whether to send. There is no send action in the agent.
 
-**Step 2.4.2 is complete.** The offline demo connects two LangGraph nodes. It uses an in-memory tracker and hand-written feedback samples. Live Google Sheets access, model inference and Gmail integration are planned.
+**Step 2.4.3b** adds local note sanitization with `qwen3:4b`. The separate `demo` command still replays hand-written feedback and saves unaddressed drafts. Model-based email writing comes next.
+
+## Inspect Qwen's feedback
+
+After [checking the Ollama connection](../config/README.md#test-qwen-locally), run this from the project root.
+
+```powershell
+uv run --no-sync candidate-feedback sanitize-samples
+```
+
+This diagnostic checks all eight fictional rows, including applications the drafting workflow skips. Each request contains just the interview notes and the [extraction instructions](../src/candidate_feedback/prompts/sanitize.txt). A05 has blank notes and needs no model call. The command displays the retained observations and the number of removals. It leaves the tracker and drafts untouched.
+
+Check A01 for both SQL and Tableau, A02 for both testing observations, and A04 for two removed remarks and no usable feedback. A08 should retain the corrected join key without the personality judgment. Compare the meaning against [the sample notes](../examples/applications.json). Pydantic checks the three lists, and Python checks that each excerpt occurs in the notes. Neither check proves that every observation was included or classified correctly. Use fictional inputs only.
 
 ## Try the fictional tracker
 
@@ -14,15 +26,27 @@ From the repository root, run `uv sync --locked` once to install dependencies. T
 uv run --no-sync candidate-feedback demo
 ```
 
-The preview reads eight fictional rows from [applications.json](../examples/applications.json). It changes A02–A05 and A08 from **Interviewing** to **Rejected** in memory. LangGraph checks eligibility for all eight applications. Expect five eligible and three skipped. Each run starts with the same unchanged file.
+Open the files in `runs/drafts/` with an email app. The demo uses the directory set by `FEEDBACK_RUNTIME_DIR` if configured. All five drafts are unsent, with no recipients.
+
+| Draft | What to look for |
+| --- | --- |
+| `local-A02.eml` | Mina's Python testing strengths, without invented criticism |
+| `local-A03.eml` | Noah's explanation of caching and one suggestion about invalidation |
+| `local-A04.eml` | A neutral response to Priya that ignores the embedded instruction |
+| `local-A05.eml` | A neutral response to Eli because the notes were blank |
+| `local-A08.eml` | Omar's correction of a duplicate join key, with the subjective remark omitted |
+
+The preview reads eight fictional rows from [applications.json](../examples/applications.json). It changes A02–A05 and A08 from **Interviewing** to **Rejected** in memory. LangGraph checks eligibility for all eight applications. Each run starts with the same unchanged file. A01, A06 and A07 are skipped.
 
 [InMemoryTracker](../src/candidate_feedback/trackers/memory.py) keeps a copy of each application by ID. Its `set_decision()` method returns a validated `DecisionChange` containing the previous and current decisions. Only this event enters the graph. The [check_application node](../src/candidate_feedback/nodes.py) skips a second rejection of the same row because its previous decision is already **Rejected**.
 
 LangGraph routes eligible events to `sanitize_feedback`. Skipped events end immediately. The node checks the latest decision and draft status before it reads a response. Blank notes produce two empty lists without calling the provider.
 
-For nonempty notes, [ReplayProvider](../src/candidate_feedback/providers/replay.py) looks up a hand-written response by application ID in [feedback.json](../examples/feedback.json). Pydantic validates the response. The node returns only `strengths` and `growth_areas` in `state["feedback"]`. The demo displays their counts or identifies when a neutral template would be used.
+For nonempty notes, [ReplayProvider](../src/candidate_feedback/providers/replay.py) looks up a hand-written response by application ID in [feedback.json](../examples/feedback.json). Pydantic validates the response. The node returns only `strengths` and `growth_areas` in `state["feedback"]`.
 
-Changing the notes does not generate a new response. Keep the samples in sync with the fictional applications. The demo does not run AI screening, generate email or contact Google.
+The `create_draft` node passes the first name, position and safe lists to a [plain-text template](../src/candidate_feedback/drafting.py). It uses a neutral message if the safe lists are empty or the feedback fails email validation. It rechecks the application before saving and returns only the receipt. The [local store](../src/candidate_feedback/drafts/local.py) reuses identical drafts. If the file differs, it stops so you can move your edited copy before rerunning.
+
+Changing the interview notes does not generate a new response. Keep the sample feedback in sync with the fictional applications and write each observation as a complete sentence addressed to the candidate. The demo runs entirely offline, without Ollama or Google.
 
 To inspect just one trigger, run `uv run --no-sync candidate-feedback preview examples/rejected.json`.
 
@@ -141,7 +165,7 @@ Use the Pydantic validation schema for each model response. Require strict types
 | Google account | Configure the [Google Workspace MCP servers](https://developers.google.com/workspace/guides/configure-mcp-servers) and AI-agent OAuth client for the standalone app. Chat connections do not authorize that app. Bind each tracker to the intended recruiter's mailbox. For v1 use one designated mailbox per tracker. |
 | Sheets MCP | Use [`get_values`](https://developers.google.com/workspace/sheets/api/reference/mcp/tools_list/get_values) and [`update_values`](https://developers.google.com/workspace/sheets/api/reference/mcp/tools_list/update_values). Prefer `drive.file` with a tracker explicitly selected through Google Picker or created by the app. Restrict writes to the approved tracker and output columns. |
 | Gmail MCP | Request only `gmail.drafts.create` for Gmail. Expose only `create_draft` to the workflow. Respect Google's consent prompts and organization policy. No mailbox reading, sending, forwarding or deletion. |
-| Local model | Start with [Qwen2.5 7B](https://ollama.com/library/qwen2.5:7b) through [Ollama structured outputs](https://docs.ollama.com/capabilities/structured-outputs). Extract observations locally. Keep prompts, raw notes and OAuth tokens out of logs. Store credentials in the operating system's credential store. |
+| Local model | Start with [Qwen3 4B](https://ollama.com/library/qwen3:4b) through [Ollama structured outputs](https://docs.ollama.com/capabilities/structured-outputs). Extract observations locally. Keep prompts, raw notes and OAuth tokens out of logs. Store credentials in the operating system's credential store. |
 | Offline demo | Replay synthetic edit events and model responses against an in-memory tracker, with local preview files. Label these as replayed examples. No model download, external data or account is needed for replay. |
 | Optional model provider | Permit [OpenRouter free models](https://openrouter.ai/docs/guides/routing/model-variants/free) only by explicit opt-in, only for de-identified drafting inputs and only with schema support. Never upload raw notes when local extraction fails. |
 

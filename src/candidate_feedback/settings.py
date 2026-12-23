@@ -18,5 +18,5 @@ class Settings(BaseSettings):
 
     runtime_dir: Path = Path("runs")
     ollama_host: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:11434")
-    ollama_model: str = Field(default="qwen2.5:7b", min_length=1)
+    ollama_model: str = Field(default="qwen3:4b", min_length=1)
     sheet_tab: str = Field(default="Applications", min_length=1)

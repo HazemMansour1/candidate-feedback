@@ -1,4 +1,4 @@
-"""Offline commands for verifying the local environment and event contract."""
+"""Run the offline demo and verify local services."""
 
 import argparse
 import sys
@@ -9,8 +9,9 @@ from tempfile import TemporaryDirectory
 from langgraph.checkpoint.sqlite import SqliteSaver
 from pydantic import ValidationError
 
-from candidate_feedback.demo import preview_demo
+from candidate_feedback.demo import preview_demo, sanitize_samples
 from candidate_feedback.graph import FeedbackGraph
+from candidate_feedback.providers.ollama import OllamaProvider
 from candidate_feedback.schemas import DecisionChange
 from candidate_feedback.settings import Settings
 
@@ -39,19 +40,34 @@ def check_environment(settings: Settings) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("check", help="Run an offline graph and verify SQLite recovery")
-    commands.add_parser("demo", help="Replay fictional applications from the examples directory")
+    check = commands.add_parser("check", help="Verify the environment and SQLite recovery")
+    check.add_argument("--ollama", action="store_true", help="Also test the local Ollama model")
+    commands.add_parser("demo", help="Save unaddressed local drafts for fictional applications")
+    commands.add_parser("sanitize-samples", help="Test local Ollama on fictional interview notes")
     preview = commands.add_parser("preview", help="Check one synthetic decision change")
     preview.add_argument("event", type=Path, help="Path to a JSON event in examples/")
     args = parser.parse_args()
 
     try:
         if args.command == "check":
-            check_environment(Settings())
+            settings = Settings()
+            check_environment(settings)
             print(f"OK  LangGraph {version('langgraph')} and Pydantic {version('pydantic')}")
             print("OK  SQLite checkpoint restored after reopening the database")
+            if args.ollama:
+                provider = OllamaProvider(settings)
+                print(
+                    f"Checking {provider.model} locally. The first load may take a few minutes.",
+                    flush=True,
+                )
+                provider.check_connection()
+                print(f"OK  Ollama {provider.model} returned a validated JSON response")
+        elif args.command == "sanitize-samples":
+            sanitize_samples(Path("examples"), OllamaProvider(Settings()))
+            return 0
         elif args.command == "demo":
-            preview_demo(Path("examples"))
+            preview_demo(Path("examples"), Settings().runtime_dir / "drafts")
+            return 0
         else:
             event = DecisionChange.model_validate_json(args.event.read_bytes())
             result = FeedbackGraph().run(event.model_dump(), thread_id="offline-preview")

@@ -1,6 +1,6 @@
 # Local configuration
 
-The commands in the [quick start](../README.md) work without a settings file.
+The local commands work without a settings file.
 Run them from the project root. To override a default in PowerShell, start
 with a private copy of the example if one does not already exist.
 
@@ -16,9 +16,9 @@ without contacting the configured services.
 
 | Variable | Default | Used for |
 | --- | --- | --- |
-| `FEEDBACK_RUNTIME_DIR` | `runs` | Parent directory for the temporary SQLite check |
-| `FEEDBACK_OLLAMA_HOST` | `http://127.0.0.1:11434` | Planned local inference endpoint |
-| `FEEDBACK_OLLAMA_MODEL` | `qwen2.5:7b` | Planned model name |
+| `FEEDBACK_RUNTIME_DIR` | `runs` | Parent directory for local demo drafts and the temporary SQLite check |
+| `FEEDBACK_OLLAMA_HOST` | `http://127.0.0.1:11434` | Local Ollama endpoint on the same machine |
+| `FEEDBACK_OLLAMA_MODEL` | `qwen3:4b` | Installed local model for the optional inference check |
 | `FEEDBACK_SHEET_TAB` | `Applications` | Planned Google Sheets tab |
 
 ## Environment choices
@@ -26,11 +26,30 @@ without contacting the configured services.
 - `uv sync --locked` installs LangGraph, SQLite checkpointing, Pydantic,
   settings support, pytest and Ruff.
 - `uv sync --locked --extra integrations` also installs FastAPI, Uvicorn, the
-  MCP Python SDK and the Ollama client. These are dependencies for upcoming
-  stages. No servers are started.
+  MCP Python SDK and the Ollama client. No servers are started.
 - The package targets Python 3.11 and newer. The repository selects 3.12
   for reproducible development. Use `uv run --no-sync` after installation to
   keep the current environment unchanged.
+
+## Test Qwen locally
+
+Install [Ollama](https://ollama.com/download) and start the app, or run `ollama serve`
+in a separate terminal. Run `ollama list` and, if needed, `ollama pull qwen3:4b`.
+From the project root, install the optional dependencies and test the connection.
+
+```powershell
+uv sync --locked --extra integrations
+uv run --no-sync candidate-feedback check --ollama
+```
+
+This sends a fixed arithmetic question to the local model and checks the
+structured response with Pydantic. It reads no application data. The first
+request may take longer while Ollama loads the model. If it times out,
+use `ollama ps` to inspect the running models.
+
+To run the [fictional notes test](../docs/implementation-plan.md#inspect-qwens-feedback),
+use `uv run --no-sync candidate-feedback sanitize-samples`. It creates no drafts.
+The ordinary `check` and `demo` commands still run without Ollama.
 
 Do not commit real candidate records, model prompts containing private data,
 tokens, OAuth downloads or local drafts. The example settings contain no
