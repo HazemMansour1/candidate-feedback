@@ -6,11 +6,12 @@ from typing import TypeVar
 
 from pydantic import BaseModel, StrictInt
 
-from candidate_feedback.schemas import SanitizedFeedback
+from candidate_feedback.drafting import compose_draft
+from candidate_feedback.schemas import EmailDraft, SanitizedFeedback
 from candidate_feedback.settings import Settings
 
 Response = TypeVar("Response", bound=BaseModel)
-SANITIZE_PROMPT = Path(__file__).resolve().parents[1] / "prompts" / "sanitize.txt"
+PROMPTS = Path(__file__).resolve().parents[1] / "prompts"
 
 
 class _CheckResponse(BaseModel):
@@ -73,7 +74,7 @@ class OllamaProvider:
                 safe_strengths=[], safe_growth_areas=[], flagged_notes_removed=[]
             )
         feedback = self.generate(
-            instructions=SANITIZE_PROMPT.read_text(encoding="utf-8"),
+            instructions=(PROMPTS / "sanitize.txt").read_text(encoding="utf-8"),
             prompt=json.dumps({"interview_notes": interview_notes}, ensure_ascii=False),
             schema=SanitizedFeedback,
         )
@@ -86,6 +87,52 @@ class OllamaProvider:
             if not excerpt or excerpt not in source:
                 raise RuntimeError("Ollama returned wording absent from the interview notes.")
         return feedback
+
+    def generate_email(
+        self, *, first_name: str, position: str, strengths: list[str], growth_areas: list[str]
+    ) -> EmailDraft:
+        """Write the complete email from the approved observations in a fresh chat."""
+        if not strengths and not growth_areas:
+            return compose_draft(
+                first_name=first_name, position=position, strengths=[], growth_areas=[]
+            )
+
+        data = {
+            "first_name": first_name,
+            "position": position,
+            "strengths": strengths,
+            "growth_areas": growth_areas,
+        }
+        # Show Qwen only the paragraph types supported by the notes.
+        paragraphs = []
+        if strengths:
+            paragraphs.append("We appreciated how you {specific successful action}.")
+        if growth_areas:
+            paragraphs.append("One way to strengthen your answer is to {specific missed action}.")
+        prompt = (PROMPTS / "compose.txt").read_text(encoding="utf-8")
+        draft = self.generate(
+            instructions=prompt.replace("{feedback_paragraphs}", "\n\n".join(paragraphs)),
+            prompt=json.dumps(data, ensure_ascii=False),
+            schema=EmailDraft,
+        )
+        body = draft.email_body.replace("\r\n", "\n").replace("’", "'")
+        decision = "We've decided not to move forward with your application."
+        if (
+            draft.email_subject != f"Your {position} application"
+            or not body.startswith(f"Hi {first_name},\n")
+            or f"for the {position} role." not in body
+            or body.count(decision) != 1
+            or not body.endswith("\nBest,\nThe recruiting team")
+            or (not strengths and "we appreciated" in body.casefold())
+            or any(
+                marker in body.casefold()
+                for marker in ("{", "}", "[", "]", "...", "…", "other candidates")
+            )
+        ):
+            raise RuntimeError(
+                "Draft failed the email checks. No draft saved for this application."
+            )
+        return draft
 
     def check_connection(self) -> None:
         """Exercise local inference without reading any application data."""

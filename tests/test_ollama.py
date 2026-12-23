@@ -1,4 +1,5 @@
 import json
+import shutil
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -7,7 +8,7 @@ import pytest
 
 from candidate_feedback.cli import main
 from candidate_feedback.providers.ollama import OllamaProvider
-from candidate_feedback.schemas import SanitizedFeedback
+from candidate_feedback.schemas import EmailDraft, SanitizedFeedback
 from candidate_feedback.settings import Settings
 
 
@@ -165,3 +166,130 @@ def test_sanitize_samples_keeps_removed_remarks_out_of_output(
     assert "Awful fit" not in output and "offer the job" not in output
     assert "priya@example.com" not in output
     assert not list(Path.cwd().rglob("*.eml"))
+
+
+BODY = (
+    "Hi Omar,\n\nThank you for interviewing for the Data Analyst role. "
+    "We've decided not to move forward with your application.\n\n"
+    "We appreciated how you found a duplicate join key and corrected the totals.\n\n"
+    "Best,\nThe recruiting team"
+)
+
+
+def test_compose_samples_keeps_flagged_text_out_of_writing_request(
+    settings, client, monkeypatch, capsys
+):
+    Path("examples").mkdir()
+    shutil.copy(Path(__file__).resolve().parents[1] / "examples/applications.json", "examples")
+    monkeypatch.setattr("candidate_feedback.demo.REJECT_IDS", {"A08"})
+    monkeypatch.setattr(sys, "argv", ["candidate-feedback", "compose-samples"])
+    strength = "Found a duplicate join key and corrected the totals."
+    extracted = MagicMock()
+    extracted.message.content = json.dumps(
+        {
+            "safe_strengths": [strength],
+            "safe_growth_areas": [],
+            "flagged_notes_removed": ["Too quiet for our team."],
+        }
+    )
+    draft = MagicMock()
+    draft.message.content = json.dumps(
+        {"email_subject": "Your Data Analyst application", "email_body": BODY}
+    )
+    client.chat.side_effect = [extracted, draft]
+
+    assert main() == 0
+    extraction, writing = client.chat.call_args_list
+    assert "Too quiet" in extraction.kwargs["messages"][1]["content"]
+    assert writing.kwargs["format"] == EmailDraft.model_json_schema()
+    system, user = writing.kwargs["messages"]
+    assert "Too quiet" not in system["content"]
+    assert json.loads(user["content"]) == {
+        "first_name": "Omar",
+        "position": "Data Analyst",
+        "strengths": [strength],
+        "growth_areas": [],
+    }
+    output = capsys.readouterr().out
+    assert "local-A08.eml" in output and "Too quiet" not in output and "Omar" not in output
+    assert (Path("ollama-drafts") / "local-A08.eml").is_file()
+    assert not Path("drafts").exists()
+
+
+def test_no_observations_use_neutral_draft_without_ollama(settings, monkeypatch):
+    monkeypatch.setitem(sys.modules, "ollama", None)
+    draft = OllamaProvider(settings).generate_email(
+        first_name="Eli", position="Support Specialist", strengths=[], growth_areas=[]
+    )
+    assert draft.email_body.startswith("Hi Eli,")
+    assert "We wish you well" in draft.email_body
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        BODY.replace("Hi Omar", "Hi Eli"),
+        BODY.replace("Data Analyst", "QA Engineer"),
+        BODY.replace("not to move forward", "to move forward"),
+        BODY.removesuffix("Best,\nThe recruiting team"),
+        BODY.replace("the totals", "[placeholder]"),
+        BODY.replace("the totals", "..."),
+        BODY.replace("the totals", "other candidates"),
+    ],
+)
+def test_invalid_draft_is_rejected(settings, client, body):
+    client.chat.return_value.message.content = json.dumps(
+        {"email_subject": "Your Data Analyst application", "email_body": body}
+    )
+    with pytest.raises(RuntimeError, match="failed the email checks"):
+        OllamaProvider(settings).generate_email(
+            first_name="Omar",
+            position="Data Analyst",
+            strengths=["Found a duplicate join key."],
+            growth_areas=[],
+        )
+
+
+def test_growth_only_omits_praise_from_layout_and_rejects_invented_praise(settings, client):
+    client.chat.return_value.message.content = json.dumps(
+        {"email_subject": "Your Data Analyst application", "email_body": BODY}
+    )
+    with pytest.raises(RuntimeError, match="failed the email checks"):
+        OllamaProvider(settings).generate_email(
+            first_name="Omar",
+            position="Data Analyst",
+            strengths=[],
+            growth_areas=["Forgot to check for duplicate rows."],
+        )
+    layout = client.chat.call_args.kwargs["messages"][0]["content"]
+    assert "We appreciated how you" not in layout
+    assert "specific missed action" in layout
+
+
+def test_reframe_personal_only_uses_neutral_drafts(settings, client, monkeypatch, capsys):
+    examples = Path("examples")
+    examples.mkdir()
+    source = Path(__file__).resolve().parents[1] / "examples/reframing.json"
+    rows = json.loads(source.read_text(encoding="utf-8"))[:3]
+    (examples / "reframing.json").write_text(json.dumps(rows), encoding="utf-8")
+    responses = []
+    for row in rows:
+        response = MagicMock()
+        response.message.content = json.dumps(
+            {
+                "safe_strengths": [],
+                "safe_growth_areas": [],
+                "flagged_notes_removed": [row["interview_notes"]],
+            }
+        )
+        responses.append(response)
+    client.chat.side_effect = responses
+    monkeypatch.setattr(sys, "argv", ["candidate-feedback", "compose-samples", "--reframe"])
+    assert main() == 0
+    assert client.chat.call_count == 3  # Extraction only.
+    output = capsys.readouterr().out
+    assert output.count("Neutral template") == 3
+    for row in rows:
+        draft = Path("reframed-drafts") / f"local-{row['application_id']}.eml"
+        assert row["interview_notes"] not in draft.read_text(encoding="utf-8")
+        assert row["interview_notes"] not in output

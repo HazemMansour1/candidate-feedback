@@ -4,7 +4,7 @@
 
 The recruiter selects **Rejected** in Google Sheets. The agent prepares a draft in the recruiter's Gmail account and adds a link to the same application. The recruiter opens the draft in Gmail, edits it if needed and decides whether to send. There is no send action in the agent.
 
-**Step 2.4.3b** adds local note sanitization with `qwen3:4b`. The separate `demo` command still replays hand-written feedback and saves unaddressed drafts. Model-based email writing comes next.
+**Step 2.4.3c** uses local `qwen3:4b` to sanitize notes and write rejection emails for fictional applicants. LangGraph checks eligibility. The sample command then calls the model directly. The separate `demo` command still replays hand-written feedback.
 
 ## Inspect Qwen's feedback
 
@@ -17,6 +17,36 @@ uv run --no-sync candidate-feedback sanitize-samples
 This diagnostic checks all eight fictional rows, including applications the drafting workflow skips. Each request contains just the interview notes and the [extraction instructions](../src/candidate_feedback/prompts/sanitize.txt). A05 has blank notes and needs no model call. The command displays the retained observations and the number of removals. It leaves the tracker and drafts untouched.
 
 Check A01 for both SQL and Tableau, A02 for both testing observations, and A04 for two removed remarks and no usable feedback. A08 should retain the corrected join key without the personality judgment. Compare the meaning against [the sample notes](../examples/applications.json). Pydantic checks the three lists, and Python checks that each excerpt occurs in the notes. Neither check proves that every observation was included or classified correctly. Use fictional inputs only.
+
+## Read Qwen's drafts
+
+With Ollama running, use the following command from the project root.
+
+```powershell
+uv run --no-sync candidate-feedback compose-samples
+```
+
+The command simulates five rejections. After extraction, a fresh chat receives only the first name, role, strengths and growth areas. The [writing prompt](../src/candidate_feedback/prompts/compose.txt) asks Qwen for a subject and body. When no observations remain, Python uses a neutral email and skips the writing call.
+
+Open the unaddressed `.eml` files in `runs/ollama-drafts/`. Compare Noah's suggestion with his notes about cache invalidation. Priya and Eli should receive neutral drafts. Existing files are reused if identical and protected from overwrites if different. To compare runs, choose a fresh `FEEDBACK_RUNTIME_DIR`.
+
+Pydantic validates the response format. Python checks the greeting, role, rejection wording and signature before saving. These checks can miss invented details, so review each draft against the notes. The command never accesses Gmail.
+
+### Try blunt and personal comments
+
+```powershell
+uv run --no-sync candidate-feedback compose-samples --reframe
+```
+
+Compare the [seven fictional notes](../examples/reframing.json) with the unsent files in `runs/reframed-drafts/`. An observation should still support the advice after you remove the personal remark.
+
+| Cases | What to check |
+| --- | --- |
+| R01–R03 | Quietness, age and eye contact alone should produce neutral drafts. Avoid assumptions about confidence, adaptability or engagement. |
+| R04–R06 | The same comments appear alongside specific task observations. Look for the missed deadline, duplicate rows and confirming the customer's issue. |
+| R07 | Keep the reason for the database choice as the topic. Leave out the insult. |
+
+Extraction preserves the wording of the observed task. The writer turns a missed action into a positive suggestion and gets a praise paragraph only if the notes include a strength. Review the actual wording against the notes before using a draft.
 
 ## Try the fictional tracker
 

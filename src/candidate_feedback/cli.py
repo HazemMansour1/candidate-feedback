@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from langgraph.checkpoint.sqlite import SqliteSaver
 from pydantic import ValidationError
 
-from candidate_feedback.demo import preview_demo, sanitize_samples
+from candidate_feedback.demo import compose_samples, preview_demo, sanitize_samples
 from candidate_feedback.graph import FeedbackGraph
 from candidate_feedback.providers.ollama import OllamaProvider
 from candidate_feedback.schemas import DecisionChange
@@ -44,6 +44,10 @@ def main() -> int:
     check.add_argument("--ollama", action="store_true", help="Also test the local Ollama model")
     commands.add_parser("demo", help="Save unaddressed local drafts for fictional applications")
     commands.add_parser("sanitize-samples", help="Test local Ollama on fictional interview notes")
+    compose = commands.add_parser("compose-samples", help="Write local sample drafts with Ollama")
+    compose.add_argument(
+        "--reframe", action="store_true", help="Try personal comments and blunt task feedback"
+    )
     preview = commands.add_parser("preview", help="Check one synthetic decision change")
     preview.add_argument("event", type=Path, help="Path to a JSON event in examples/")
     args = parser.parse_args()
@@ -64,6 +68,15 @@ def main() -> int:
                 print(f"OK  Ollama {provider.model} returned a validated JSON response")
         elif args.command == "sanitize-samples":
             sanitize_samples(Path("examples"), OllamaProvider(Settings()))
+            return 0
+        elif args.command == "compose-samples":
+            settings = Settings()
+            compose_samples(
+                Path("examples"),
+                OllamaProvider(settings),
+                settings.runtime_dir / ("reframed-drafts" if args.reframe else "ollama-drafts"),
+                reframe=args.reframe,
+            )
             return 0
         elif args.command == "demo":
             preview_demo(Path("examples"), Settings().runtime_dir / "drafts")

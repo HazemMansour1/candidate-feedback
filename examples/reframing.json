@@ -1,0 +1,86 @@
+[
+  {
+    "source": "demo",
+    "tracker_id": "fictional-reframing",
+    "application_id": "R01",
+    "first_name": "Alex",
+    "position": "Project Manager",
+    "email": "alex@example.com",
+    "decision": "Interviewing",
+    "feedback_status": "Not started",
+    "interview_notes": "Too quiet for our team.",
+    "existing_draft_ref": null
+  },
+  {
+    "source": "demo",
+    "tracker_id": "fictional-reframing",
+    "application_id": "R02",
+    "first_name": "Lee",
+    "position": "Data Engineer",
+    "email": "lee@example.com",
+    "decision": "Interviewing",
+    "feedback_status": "Not started",
+    "interview_notes": "Too old for the job.",
+    "existing_draft_ref": null
+  },
+  {
+    "source": "demo",
+    "tracker_id": "fictional-reframing",
+    "application_id": "R03",
+    "first_name": "Kai",
+    "position": "Support Specialist",
+    "email": "kai@example.com",
+    "decision": "Interviewing",
+    "feedback_status": "Not started",
+    "interview_notes": "No eye contact.",
+    "existing_draft_ref": null
+  },
+  {
+    "source": "demo",
+    "tracker_id": "fictional-reframing",
+    "application_id": "R04",
+    "first_name": "Maya",
+    "position": "Project Manager",
+    "email": "maya@example.com",
+    "decision": "Interviewing",
+    "feedback_status": "Not started",
+    "interview_notes": "Too quiet for our team. In the project update, didn't mention the missed deadline.",
+    "existing_draft_ref": null
+  },
+  {
+    "source": "demo",
+    "tracker_id": "fictional-reframing",
+    "application_id": "R05",
+    "first_name": "Robin",
+    "position": "Data Engineer",
+    "email": "robin@example.com",
+    "decision": "Interviewing",
+    "feedback_status": "Not started",
+    "interview_notes": "Too old for the job. Wrote a working SQL query. Forgot to check for duplicate rows.",
+    "existing_draft_ref": null
+  },
+  {
+    "source": "demo",
+    "tracker_id": "fictional-reframing",
+    "application_id": "R06",
+    "first_name": "Jules",
+    "position": "Support Specialist",
+    "email": "jules@example.com",
+    "decision": "Interviewing",
+    "feedback_status": "Not started",
+    "interview_notes": "No eye contact. In the mock support call, didn't confirm the customer's issue before suggesting a fix.",
+    "existing_draft_ref": null
+  },
+  {
+    "source": "demo",
+    "tracker_id": "fictional-reframing",
+    "application_id": "R07",
+    "first_name": "Dana",
+    "position": "Backend Engineer",
+    "email": "dana@example.com",
+    "decision": "Interviewing",
+    "feedback_status": "Not started",
+    "interview_notes": "Terrible answer. Couldn't explain why they chose PostgreSQL over SQLite.",
+    "existing_draft_ref": null
+  }
+]

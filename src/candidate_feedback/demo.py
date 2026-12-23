@@ -43,6 +43,38 @@ def sanitize_samples(examples: Path, provider: OllamaProvider) -> None:
         print(f"  Removed   {len(feedback.flagged_notes_removed)}")
 
 
+def compose_samples(
+    examples: Path, provider: OllamaProvider, drafts_dir: Path, *, reframe: bool = False
+) -> None:
+    """Try the two model calls on fictional rejections without touching replay drafts."""
+    applications = load_applications(
+        examples / ("reframing.json" if reframe else "applications.json")
+    )
+    reject_ids = set(applications) if reframe else REJECT_IDS
+    if not reject_ids.issubset(applications):
+        raise ValueError("The demo edits do not match the example applications")
+    tracker = InMemoryTracker(applications)
+    graph = FeedbackGraph()
+    drafts = LocalDraftStore(drafts_dir)
+    print(f"Fictional applications | {provider.model} | Local drafts only", flush=True)
+    for app_id in sorted(reject_ids):
+        change = tracker.set_decision(app_id, "Rejected")
+        state = graph.run(change.model_dump(), thread_id=f"sample:{app_id}")
+        if state["outcome"] == "skip":
+            continue
+        row = tracker.get_application(app_id)
+        feedback = provider.sanitize(row.interview_notes)
+        draft = provider.generate_email(
+            first_name=row.first_name, position=row.position, **feedback.email_input()
+        )
+        receipt = drafts.save(app_id, draft)
+        source = (
+            "Model" if feedback.safe_strengths or feedback.safe_growth_areas else "Neutral template"
+        )
+        print(f"{app_id}  {source}  ->  {receipt.draft_id}.eml", flush=True)
+    print(f"Drafts in {drafts_dir}. Recipient fields are blank. No messages sent.")
+
+
 def preview_demo(examples: Path, drafts_dir: Path) -> None:
     applications = load_applications(examples / "applications.json")
     if not REJECT_IDS.issubset(applications):
