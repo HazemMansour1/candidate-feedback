@@ -50,7 +50,7 @@ def preview_demo(
     ollama: OllamaProvider | None = None,
     reframe: bool = False,
 ) -> None:
-    """Run the same three nodes for both local Qwen and offline replay."""
+    """Run the same workflow for both local Qwen and offline replay."""
     applications = load_applications(
         examples / ("reframing.json" if reframe else "applications.json")
     )
@@ -82,6 +82,11 @@ def preview_demo(
         detail = f"Strengths: {strengths}, growth areas: {growth}"
         if not strengths and not growth:
             detail = "Neutral template (no usable feedback)"
-        print(f"{app_id}  ELIGIBLE  {detail}  ->  {state['receipt']['draft_id']}.eml", flush=True)
+        row = tracker.get_application(app_id)
+        print(
+            f"{app_id}  ELIGIBLE  {detail}  ->  "
+            f"{row.feedback_status}  {row.existing_draft_ref}.eml",
+            flush=True,
+        )
     print(f"{eligible} eligible, {len(applications) - eligible} skipped")
     print(f"Local drafts in {drafts_dir}. Recipient fields are blank. No messages sent.")

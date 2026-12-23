@@ -5,6 +5,7 @@ from pydantic import ValidationError
 
 from candidate_feedback.demo import load_applications
 from candidate_feedback.nodes import check_application
+from candidate_feedback.schemas import DraftReceipt
 from candidate_feedback.trackers.memory import InMemoryTracker
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "applications.json"
@@ -61,3 +62,23 @@ def test_mismatched_application_id_is_rejected():
     rows = load_applications(EXAMPLE)
     with pytest.raises(ValueError, match="application ID"):
         InMemoryTracker({"A02": rows["A03"]})
+
+
+def test_repeating_the_same_receipt_is_safe_but_a_different_one_cannot_overwrite_it():
+    tracker = InMemoryTracker(load_applications(EXAMPLE))
+    tracker.set_decision("A02", "Rejected")
+    receipt = DraftReceipt(draft_id="local-A02")
+    tracker.record_draft("A02", receipt)
+    tracker.record_draft("A02", receipt)
+    with pytest.raises(RuntimeError, match="Tracker left unchanged"):
+        tracker.record_draft("A02", DraftReceipt(draft_id="another-draft"))
+    assert tracker.get_application("A02").existing_draft_ref == "local-A02"
+
+
+@pytest.mark.parametrize("app_id", ["A01", "A06", "A07"])
+def test_late_receipt_cannot_overwrite_an_ineligible_row(app_id):
+    tracker = InMemoryTracker(load_applications(EXAMPLE))
+    before = tracker.get_application(app_id)
+    with pytest.raises(RuntimeError, match="Tracker left unchanged"):
+        tracker.record_draft(app_id, DraftReceipt(draft_id="late-draft"))
+    assert tracker.get_application(app_id) == before

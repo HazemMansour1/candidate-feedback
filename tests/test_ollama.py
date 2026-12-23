@@ -246,6 +246,8 @@ def test_ollama_graph_checkpoints_safe_feedback_and_receipt(settings, omar_respo
         )
         state = graph.run(change.model_dump(), thread_id="demo:A08")
         assert state["receipt"]["draft_id"] == "local-A08"
+        assert tracker.get_application("A08").existing_draft_ref == "local-A08"
+        assert tracker.get_application("A08").feedback_status == "Draft created"
         assert state["feedback"] == {
             "strengths": ["Found a duplicate join key and corrected the totals."],
             "growth_areas": [],

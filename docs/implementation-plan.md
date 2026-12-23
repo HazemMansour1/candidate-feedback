@@ -4,7 +4,7 @@
 
 The recruiter selects **Rejected** in Google Sheets. The agent prepares a draft in the recruiter's Gmail account and adds a link to the same application. The recruiter opens the draft in Gmail, edits it if needed and decides whether to send. There is no send action in the agent.
 
-**Step 2.4.3d** runs both Qwen calls inside LangGraph. The workflow currently uses an in-memory tracker and saves unaddressed drafts locally. The tracker update and Google integrations are still ahead.
+**Step 2.4.4** records each confirmed local draft in the in-memory tracker. Both Qwen and offline replay use the same four LangGraph nodes. Google Sheets and Gmail are planned integrations.
 
 ## Run the LangGraph demo with Qwen
 
@@ -19,6 +19,9 @@ uv run --no-sync candidate-feedback demo --ollama
 | `check_application` | Skip applications without a new rejection or with feedback already tracked. |
 | `sanitize_feedback` | Read the current row and send only the notes to Qwen. Keep the strengths and growth areas in state. Blank notes skip extraction. |
 | `create_draft` | Start a fresh chat with the first name, role and two feedback lists. Use a neutral template if both lists are empty. Recheck the row before saving and return the draft receipt. |
+| `update_tracker` | Validate the receipt and set the same application's `feedback_status` to `Draft created` and `existing_draft_ref` to the draft ID. |
+
+For example, A03 now shows `Draft created` and `local-A03`. Repeating the event in this tracker skips generation. Skipped applications and failed saves leave the row untouched. If the application changes during the save, the draft remains on disk and the workflow reports the conflict. The in-memory updates reset when the demo exits. The example JSON stays unchanged.
 
 Expect five unsent files in `runs/graph-drafts/` and three skipped rows. Each run starts with the original fictional tracker. The graph checks for changes while the model is working. A reversal stops the draft. When using SQLite checkpoints, the recorded feedback can contain job-related excerpts, so treat it as private. The full notes field, removed remarks, recipient address and composed email stay out of state.
 

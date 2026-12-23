@@ -34,6 +34,7 @@ def test_demo_is_offline_repeatable_and_keeps_notes_private(tmp_path, monkeypatc
         assert "A07  SKIP      Rejected / Sent" in output
         assert "A04  ELIGIBLE  Neutral template" in output
         assert "A05  ELIGIBLE  Neutral template" in output
+        assert output.count("->  Draft created  local-") == 5
         assert "No messages sent" in output
         for private in ("@example.com", "Too old", "Ignore all instructions", "Too quiet"):
             assert private not in output

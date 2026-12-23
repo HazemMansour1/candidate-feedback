@@ -2,7 +2,7 @@
 
 from candidate_feedback.drafts.local import LocalDraftStore
 from candidate_feedback.providers import FeedbackProvider
-from candidate_feedback.schemas import DecisionChange
+from candidate_feedback.schemas import DecisionChange, DraftReceipt
 from candidate_feedback.state import FeedbackState
 from candidate_feedback.trackers.memory import InMemoryTracker
 
@@ -72,3 +72,11 @@ def create_draft(
 
     receipt = drafts.save(row.application_id, draft)
     return {"receipt": receipt.model_dump(mode="json")}
+
+
+def update_tracker(state: FeedbackState, tracker: InMemoryTracker) -> dict[str, object]:
+    """Mark the application only after the draft store confirmed the save."""
+    change = DecisionChange.model_validate(state["change"])
+    receipt = DraftReceipt.model_validate(state["receipt"])
+    tracker.record_draft(change.application_id, receipt)
+    return {"reason": "Draft created and tracker updated"}

@@ -5,7 +5,12 @@ from langgraph.graph import END, START, StateGraph
 from langsmith import tracing_context
 
 from candidate_feedback.drafts.local import LocalDraftStore
-from candidate_feedback.nodes import check_application, create_draft, sanitize_feedback
+from candidate_feedback.nodes import (
+    check_application,
+    create_draft,
+    sanitize_feedback,
+    update_tracker,
+)
 from candidate_feedback.providers import FeedbackProvider
 from candidate_feedback.schemas import DecisionChange
 from candidate_feedback.state import FeedbackState
@@ -51,7 +56,13 @@ class FeedbackGraph:
                     lambda state: state["outcome"],
                     {"eligible": "create_draft", "skip": END},
                 )
-                builder.add_edge("create_draft", END)
+                builder.add_node("update_tracker", lambda state: update_tracker(state, tracker))
+                builder.add_conditional_edges(
+                    "create_draft",
+                    lambda state: state["outcome"],
+                    {"eligible": "update_tracker", "skip": END},
+                )
+                builder.add_edge("update_tracker", END)
         self._graph = builder.compile(checkpointer=checkpointer)
 
     def run(self, event: dict[str, object], *, thread_id: str) -> FeedbackState:

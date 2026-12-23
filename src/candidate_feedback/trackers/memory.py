@@ -1,6 +1,6 @@
 """A temporary copy of the application tracker for offline runs."""
 
-from candidate_feedback.schemas import Application, Decision, DecisionChange
+from candidate_feedback.schemas import Application, Decision, DecisionChange, DraftReceipt
 
 
 class InMemoryTracker:
@@ -27,3 +27,19 @@ class InMemoryTracker:
         change = row.to_decision_change(previous)
         self._rows[application_id] = row
         return change
+
+    def record_draft(self, application_id: str, receipt: DraftReceipt) -> None:
+        """Record a confirmed draft without overwriting a newer tracker update."""
+        row = self.get_application(application_id)
+        if row.feedback_status == "Draft created" and row.existing_draft_ref == receipt.draft_id:
+            return
+        if (
+            row.decision != "Rejected"
+            or row.feedback_status != "Not started"
+            or row.existing_draft_ref is not None
+        ):
+            raise RuntimeError("Draft saved, but the application changed. Tracker left unchanged.")
+
+        row.feedback_status = "Draft created"
+        row.existing_draft_ref = receipt.draft_id
+        self._rows[application_id] = row

@@ -27,6 +27,11 @@ def test_only_the_receipt_returns_to_the_graph(tmp_path):
         change = tracker.set_decision("A08", "Rejected")
         result = graph.run(change.model_dump(), thread_id="demo:A08")
         assert result["receipt"] == {"draft_id": "local-A08", "view_url": None}
+        row = tracker.get_application("A08")
+        assert row.feedback_status == "Draft created"
+        assert row.existing_draft_ref == "local-A08"
+        assert row.decision == "Rejected"
+        assert tracker.get_application("A03").feedback_status == "Not started"
         path = tmp_path / "drafts" / "local-A08.eml"
         message = BytesParser(policy=policy.default).parsebytes(path.read_bytes())
         assert message["Subject"] == "Your Data Analyst application"
@@ -39,8 +44,8 @@ def test_only_the_receipt_returns_to_the_graph(tmp_path):
                 "Too quiet",
             ):
                 assert private not in repr(checkpoint)
-        repeat = tracker.set_decision("A08", "Rejected")
-        skipped = graph.run(repeat.model_dump(), thread_id="demo:A08")
+        # Redelivery of the original event must also see the updated tracker.
+        skipped = graph.run(change.model_dump(), thread_id="demo:A08")
         assert skipped["outcome"] == "skip"
         assert not skipped.get("receipt")
         assert list(path.parent.iterdir()) == [path]
@@ -64,7 +69,23 @@ def test_reversal_during_composition_prevents_saving(tmp_path, monkeypatch):
     result = graph.run(change.model_dump(), thread_id="demo:A02")
     assert result["outcome"] == "skip"
     assert "receipt" not in result
+    assert tracker.get_application("A02").feedback_status == "Not started"
     assert not list(tmp_path.iterdir())
+
+
+def test_failed_save_does_not_mark_the_application(tmp_path):
+    tracker = InMemoryTracker(load_applications(EXAMPLES / "applications.json"))
+    change = tracker.set_decision("A03", "Rejected")
+    before = tracker.get_application("A03")
+    (tmp_path / "local-A03.eml").write_bytes(b"manual edits")
+    graph = FeedbackGraph(
+        tracker=tracker,
+        provider=ReplayProvider(EXAMPLES / "feedback.json"),
+        drafts=LocalDraftStore(tmp_path),
+    )
+    with pytest.raises(ValueError, match="Draft content differs"):
+        graph.run(change.model_dump(), thread_id="demo:A03")
+    assert tracker.get_application("A03") == before
 
 
 def test_invalid_feedback_uses_the_neutral_template():
