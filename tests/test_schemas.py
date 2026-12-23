@@ -8,8 +8,26 @@ from candidate_feedback.schemas import (
     DecisionChange,
     DraftReceipt,
     EmailDraft,
+    EmailEvaluation,
     SanitizedFeedback,
 )
+
+
+def test_evaluation_accepts_approval_and_actionable_revision():
+    assert EmailEvaluation(approved=True, revision_instructions=[]).approved
+    assert not EmailEvaluation(
+        approved=False, revision_instructions=["Remove the unsupported claim."]
+    ).approved
+
+
+@pytest.mark.parametrize(
+    ("approved", "instructions"),
+    [(True, ["Revise the draft."]), (False, []), (False, ["  "]), ("true", [])],
+)
+def test_evaluation_rejects_inconsistent_or_invalid_verdicts(approved, instructions):
+    with pytest.raises(ValidationError):
+        EmailEvaluation(approved=approved, revision_instructions=instructions)
+
 
 ROW = {
     "source": "sheets",

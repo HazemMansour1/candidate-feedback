@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from langgraph.checkpoint.sqlite import SqliteSaver
 from pydantic import ValidationError
 
-from candidate_feedback.demo import preview_demo, sanitize_samples
+from candidate_feedback.demo import evaluate_samples, preview_demo, sanitize_samples
 from candidate_feedback.graph import FeedbackGraph
 from candidate_feedback.providers.ollama import OllamaProvider
 from candidate_feedback.schemas import DecisionChange
@@ -45,6 +45,7 @@ def main() -> int:
     demo = commands.add_parser("demo", help="Run the LangGraph workflow on fictional applications")
     demo.add_argument("--ollama", action="store_true", help="Use local Ollama for both model calls")
     commands.add_parser("sanitize-samples", help="Test local Ollama on fictional interview notes")
+    commands.add_parser("evaluate-samples", help="Review fixed fictional drafts with Ollama")
     compose = commands.add_parser("compose-samples", help="Write local sample drafts with Ollama")
     compose.add_argument(
         "--reframe", action="store_true", help="Try personal comments and blunt task feedback"
@@ -69,6 +70,9 @@ def main() -> int:
                 print(f"OK  Ollama {provider.model} returned a validated JSON response")
         elif args.command == "sanitize-samples":
             sanitize_samples(Path("examples"), OllamaProvider(Settings()))
+            return 0
+        elif args.command == "evaluate-samples":
+            evaluate_samples(Path("examples"), OllamaProvider(Settings()))
             return 0
         elif args.command == "compose-samples":
             settings = Settings()

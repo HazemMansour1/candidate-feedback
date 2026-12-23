@@ -1,8 +1,8 @@
 {
   "A02": {
     "safe_strengths": [
-      "You wrote clear Python tests with pytest.",
-      "We especially appreciated how you isolated a flaky test by controlling the clock."
+      "We appreciated the clarity of your Python tests.",
+      "Your ability to investigate unreliable test results also stood out."
     ],
     "safe_growth_areas": [],
     "flagged_notes_removed": []
@@ -12,7 +12,7 @@
       "You gave a clear explanation of how caching works."
     ],
     "safe_growth_areas": [
-      "To build on that answer, explain when to invalidate a cached response. For example, what should happen when the underlying data changes?"
+      "Further developing your understanding of data consistency could help you design more reliable systems and prepare you for similar engineering roles in the future."
     ],
     "flagged_notes_removed": []
   },
@@ -31,7 +31,7 @@
   },
   "A08": {
     "safe_strengths": [
-      "We appreciated how you spotted the duplicate join key and corrected the totals."
+      "We appreciated your ability to identify and correct a data accuracy issue."
     ],
     "safe_growth_areas": [],
     "flagged_notes_removed": [

@@ -24,5 +24,8 @@ Example output: {"safe_strengths": ["Measured query latency.", "Identified a mis
 Example input: {"interview_notes": "Too shy. Couldn't explain the cost estimate."}
 Example output: {"safe_strengths": [], "safe_growth_areas": ["Couldn't explain the cost estimate."], "flagged_notes_removed": ["Too shy."]}
 
+Example input: {"interview_notes": "No eye contact. Didn't clarify the request."}
+Example output: {"safe_strengths": [], "safe_growth_areas": ["Didn't clarify the request."], "flagged_notes_removed": ["No eye contact."]}
+
 Check that every observation from the input is accounted for. Return one JSON object with
 the three lists. Use [] for any category with no evidence.

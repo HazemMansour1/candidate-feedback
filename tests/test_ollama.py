@@ -12,7 +12,7 @@ from candidate_feedback.demo import load_applications
 from candidate_feedback.drafts.local import LocalDraftStore
 from candidate_feedback.graph import FeedbackGraph
 from candidate_feedback.providers.ollama import OllamaProvider
-from candidate_feedback.schemas import EmailDraft, SanitizedFeedback
+from candidate_feedback.schemas import EmailDraft, EmailEvaluation, SanitizedFeedback
 from candidate_feedback.settings import Settings
 from candidate_feedback.trackers.memory import InMemoryTracker
 
@@ -47,6 +47,27 @@ def test_check_uses_local_qwen_and_anonymous_prompt(settings, client, monkeypatc
     assert request["format"]["required"] == ["answer"]
     assert request["think"] is False
     assert request["stream"] is False
+
+
+def test_evaluation_blinds_the_reviewer_to_expected_answers(settings, client, monkeypatch, capsys):
+    Path("examples").mkdir()
+    shutil.copy(EXAMPLES / "evaluations.json", "examples")
+    cases = json.loads((EXAMPLES / "evaluations.json").read_text(encoding="utf-8"))
+    client.chat.return_value.message.content = '{"approved":true,"revision_instructions":[]}'
+    monkeypatch.setattr(sys, "argv", ["candidate-feedback", "evaluate-samples"])
+    assert main() == 0
+    output = capsys.readouterr().out
+    assert "MISS  Invented skill" in output
+    assert "3/10 decisions matched" in output
+    for case, call in zip(cases, client.chat.call_args_list, strict=True):
+        assert call.kwargs["format"] == EmailEvaluation.model_json_schema()
+        system, user = call.kwargs["messages"]
+        assert system["role"] == "system" and user["role"] == "user"
+        assert json.loads(user["content"]) == {
+            key: case[key]
+            for key in ("first_name", "position", "strengths", "growth_areas", "draft")
+        }
+    assert not list(Path.cwd().rglob("*.eml"))
 
 
 def test_custom_local_settings(settings, monkeypatch):
@@ -121,6 +142,19 @@ def test_sanitize_sends_only_notes_as_data(settings, client):
     assert system["role"] == "system" and notes not in system["content"]
     assert user["role"] == "user"
     assert json.loads(user["content"]) == {"interview_notes": notes}
+
+
+@pytest.mark.parametrize("remark", ["No eye contact.", "Too old for the job.", "Too quiet."])
+def test_misclassified_personal_remark_uses_neutral_draft(settings, client, remark):
+    client.chat.return_value.message.content = json.dumps(
+        {"safe_strengths": [], "safe_growth_areas": [remark], "flagged_notes_removed": []}
+    )
+    provider = OllamaProvider(settings)
+    feedback = provider.sanitize(remark)
+    draft = provider.generate_email(first_name="Sam", position="Analyst", **feedback.email_input())
+    assert client.chat.call_count == 1
+    assert remark in feedback.flagged_notes_removed
+    assert "We wish you well" in draft.email_body
 
 
 def test_blank_notes_need_no_ollama(settings, monkeypatch):
@@ -334,8 +368,9 @@ def test_growth_only_omits_praise_from_layout_and_rejects_invented_praise(settin
             growth_areas=["Forgot to check for duplicate rows."],
         )
     layout = client.chat.call_args.kwargs["messages"][0]["content"]
-    assert "We appreciated how you" not in layout
-    assert "specific missed action" in layout
+    assert "We appreciated your" not in layout
+    assert "{skill area}" in layout and "{professional benefit}" in layout
+    assert "technical solution" in layout
 
 
 def test_reframe_personal_only_uses_neutral_drafts(settings, client, monkeypatch, capsys):

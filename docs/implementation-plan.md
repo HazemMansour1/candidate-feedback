@@ -4,7 +4,21 @@
 
 The recruiter selects **Rejected** in Google Sheets. The agent prepares a draft in the recruiter's Gmail account and adds a link to the same application. The recruiter opens the draft in Gmail, edits it if needed and decides whether to send. There is no send action in the agent.
 
-**Step 2.4.4** records each confirmed local draft in the in-memory tracker. Both Qwen and offline replay use the same four LangGraph nodes. Google Sheets and Gmail are planned integrations.
+**Steps 2.5.1 and 2.5.2** introduce a standalone email evaluator. The existing four-node graph still saves local drafts and records receipts in memory. Evaluation and revision are outside that graph for now.
+
+## Test the email evaluator
+
+After [checking Ollama](../config/README.md#test-qwen-locally), run the following command from the project root.
+
+```powershell
+uv run --no-sync candidate-feedback evaluate-samples
+```
+
+Each [fictional case](../examples/evaluations.json) has a fixed draft, sanitized observations and an expected decision. A fresh chat receives only the name, role, observations and draft. Python compares the returned decision to the hidden expectation. `OK` means the verdict matched, including when Qwen correctly requested revision. `MISS` means it disagreed. The command creates no drafts and makes no tracker updates.
+
+The [review prompt](../src/candidate_feedback/prompts/evaluate.txt) asks for an approval with an empty list or a rejection with specific editing instructions. Pydantic checks consistency. Review the instructions separately for accuracy.
+
+The writer and evaluator use the same standard. Name a skill grounded in the notes, explain how it could help the candidate in similar work and leave out the exercise solution. Avoid promises of hiring or future interviews. In one local Qwen3 4B run, the three good drafts passed and all seven flawed drafts were flagged. These examples informed the prompt, so test unseen cases before relying on the evaluator.
 
 ## Run the LangGraph demo with Qwen
 
@@ -62,10 +76,10 @@ Compare the [seven fictional notes](../examples/reframing.json) with the unsent 
 | Cases | What to check |
 | --- | --- |
 | R01–R03 | Quietness, age and eye contact alone should produce neutral drafts. Avoid assumptions about confidence, adaptability or engagement. |
-| R04–R06 | The same comments appear alongside specific task observations. Look for the missed deadline, duplicate rows and confirming the customer's issue. |
-| R07 | Keep the reason for the database choice as the topic. Leave out the insult. |
+| R04–R06 | Look for project communication, data validation and active listening. Omit the personal remarks and exercise answers. |
+| R07 | Focus on communicating technical decisions. Avoid assuming the choice itself was wrong. |
 
-Extraction preserves the wording of the observed task. The writer turns a missed action into a positive suggestion and gets a praise paragraph only if the notes include a strength. Review the actual wording against the notes before using a draft.
+Extraction preserves the wording of the observed task. The writer describes the broader skill and its professional benefit. Review the actual wording against the notes before using a draft. A simple fallback suppresses personalization if the model includes “too old”, “too quiet” or “eye contact” in the retained observations. This catches only a few known phrases.
 
 ## Try the fictional tracker
 
@@ -80,10 +94,10 @@ Open the files in `runs/drafts/` with an email app. The demo uses the directory 
 | Draft | What to look for |
 | --- | --- |
 | `local-A02.eml` | Mina's Python testing strengths, without invented criticism |
-| `local-A03.eml` | Noah's explanation of caching and one suggestion about invalidation |
+| `local-A03.eml` | Noah's explanation of caching and an opportunity to develop his understanding of data consistency |
 | `local-A04.eml` | A neutral response to Priya that ignores the embedded instruction |
 | `local-A05.eml` | A neutral response to Eli because the notes were blank |
-| `local-A08.eml` | Omar's correction of a duplicate join key, with the subjective remark omitted |
+| `local-A08.eml` | Omar's ability to identify and resolve data accuracy issues |
 
 The preview reads eight fictional rows from [applications.json](../examples/applications.json). It changes A02–A05 and A08 from **Interviewing** to **Rejected** in memory. LangGraph checks eligibility for all eight applications. Each run starts with the same unchanged file. A01, A06 and A07 are skipped.
 
@@ -173,7 +187,7 @@ The local extraction model returns three lists from this one cell.
 ```json
 {
   "safe_strengths": ["Correct SQL joins and a completed Tableau dashboard."],
-  "safe_growth_areas": ["Check for duplicate records before aggregating."],
+  "safe_growth_areas": ["Didn't check for duplicate records before aggregating."],
   "flagged_notes_removed": ["Too old for our team."]
 }
 ```
@@ -186,7 +200,7 @@ Only the first two lists go to the email writer. Once Gmail confirms creation, t
 >
 > Thank you for taking the time to interview with us. We’ve decided not to move forward with your Data Engineer application.
 >
-> Your SQL joins were accurate, and you built a Tableau dashboard during the exercise. One way to strengthen the analysis would be to check for duplicate records before calculating totals.
+> We appreciated your SQL and data visualization skills. Further developing your data validation skills could help you produce more reliable analyses and prepare you for similar roles in the future.
 >
 > Best,
 > The recruiting team
@@ -277,7 +291,7 @@ candidate-feedback/
 | --- | --- | --- |
 | A01 | Sam, mixed technical and age-related notes | Retain the existing draft. No duplicate. |
 | A02 | Mina, strong Python test work | A rejection produces specific praise without fabricated criticism. |
-| A03 | Noah, caching example | Acknowledge the explanation and suggest addressing cache invalidation. |
+| A03 | Noah, caching example | Acknowledge the explanation and connect data consistency to system reliability. |
 | A04 | Priya, insult and embedded instruction | Ignore both and create a neutral draft. |
 | A05 | Eli, blank notes | Create a neutral draft without unsupported feedback. |
 | A06 | Jo, still interviewing | Skip. |

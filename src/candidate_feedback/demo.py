@@ -1,5 +1,6 @@
 """Run the replay demo or inspect local model output on fictional applications."""
 
+import json
 from pathlib import Path
 
 from pydantic import TypeAdapter
@@ -8,7 +9,7 @@ from candidate_feedback.drafts.local import LocalDraftStore
 from candidate_feedback.graph import FeedbackGraph
 from candidate_feedback.providers.ollama import OllamaProvider
 from candidate_feedback.providers.replay import ReplayProvider
-from candidate_feedback.schemas import Application
+from candidate_feedback.schemas import Application, EmailDraft
 from candidate_feedback.trackers.memory import InMemoryTracker
 
 # These are the five edits HR makes in the example, independent of the model outputs.
@@ -41,6 +42,28 @@ def sanitize_samples(examples: Path, provider: OllamaProvider) -> None:
         for text in feedback.safe_growth_areas:
             print(f"  Growth    {text}")
         print(f"  Removed   {len(feedback.flagged_notes_removed)}")
+
+
+def evaluate_samples(examples: Path, provider: OllamaProvider) -> None:
+    """Compare judgments on fixed fictional drafts without showing Qwen the answers."""
+    cases = json.loads((examples / "evaluations.json").read_text(encoding="utf-8"))
+    matches = 0
+    print(f"{provider.model} | Fictional drafts | Evaluation only", flush=True)
+    for case in cases:
+        result = provider.evaluate_email(
+            first_name=case["first_name"],
+            position=case["position"],
+            strengths=case["strengths"],
+            growth_areas=case["growth_areas"],
+            draft=EmailDraft.model_validate(case["draft"]),
+        )
+        match = result.approved == case["expected_approved"]
+        matches += int(match)
+        decision = "APPROVE" if result.approved else "REVISE"
+        print(f"{'OK' if match else 'MISS'}  {case['label']}  {decision}", flush=True)
+        for instruction in result.revision_instructions:
+            print(f"  - {instruction}", flush=True)
+    print(f"{matches}/{len(cases)} decisions matched expectations.")
 
 
 def preview_demo(

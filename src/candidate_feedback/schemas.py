@@ -141,6 +141,21 @@ class EmailDraft(_Schema):
         return {"subject": self.email_subject, "body": self.email_body}
 
 
+class EmailEvaluation(_Schema):
+    """An approval has no corrections. A revision needs at least one."""
+
+    approved: bool
+    revision_instructions: list[FeedbackText] = Field(max_length=8)
+
+    @model_validator(mode="after")
+    def check_instructions(self) -> Self:
+        if self.approved and self.revision_instructions:
+            raise ValueError("An approved draft cannot have revision instructions")
+        if not self.approved and not self.revision_instructions:
+            raise ValueError("A revision requires at least one instruction")
+        return self
+
+
 class DraftReceipt(_Schema):
     """Confirmation from the draft provider. Offline drafts can omit the Gmail link."""
 

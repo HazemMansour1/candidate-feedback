@@ -31,7 +31,7 @@ def test_graph_persists_only_writer_feedback(tmp_path, tracker, provider):
         result = graph.run(change.model_dump(), thread_id="demo:A08")
         assert result["feedback"] == {
             "strengths": [
-                "We appreciated how you spotted the duplicate join key and corrected the totals."
+                "We appreciated your ability to identify and correct a data accuracy issue."
             ],
             "growth_areas": [],
         }

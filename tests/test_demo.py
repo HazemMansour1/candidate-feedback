@@ -54,11 +54,12 @@ def test_demo_is_offline_repeatable_and_keeps_notes_private(tmp_path, monkeypatc
         for private in ("@example.com", "Awful fit", "Ignore all instructions", "Too quiet"):
             assert private not in body
         bodies[path.stem] = body
-    assert "pytest" in bodies["local-A02"]
-    assert "invalidate a cached response" in bodies["local-A03"]
+    assert "Python tests" in bodies["local-A02"]
+    assert "data consistency" in bodies["local-A03"]
+    assert "invalidate a cached response" not in bodies["local-A03"]
     assert "Hi Priya," in bodies["local-A04"]
     assert "Hi Eli," in bodies["local-A05"]
-    assert "duplicate join key" in bodies["local-A08"]
+    assert "data accuracy" in bodies["local-A08"]
 
 
 def test_feedback_samples_match_the_fictional_tracker():
