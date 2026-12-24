@@ -4,7 +4,19 @@
 
 The recruiter selects **Rejected** in Google Sheets. The agent prepares a draft in the recruiter's Gmail account and adds a link to the same application. The recruiter opens the draft in Gmail, edits it if needed and decides whether to send. There is no send action in the agent.
 
-**Step 2.5.4** separates email generation from saving. The five-node graph holds the application snapshot and draft in a fresh [RunContext](../src/candidate_feedback/state.py) for each invocation. Checkpoints cannot restore the unsaved draft after a restart. Evaluation and revision still run separately from the demo.
+**Step 2.5.5** reviews every draft before saving. The application snapshot, draft and review instructions live in a fresh [RunContext](../src/candidate_feedback/state.py) for each invocation. Checkpoints retain the revision count but cannot restore the unsaved draft after a restart.
+
+```mermaid
+flowchart TD
+    check_application --> sanitize_feedback --> generate_email --> evaluate_email
+    evaluate_email -->|approved| save_draft --> update_tracker
+    evaluate_email -->|revise| revise_email --> evaluate_email
+    evaluate_email -->|limit reached| stop[Stop without saving]
+```
+
+The graph allows two revisions and reviews each new version. A third rejection leaves the tracker unchanged. Every approved draft still needs HR review. The same configured Ollama model handles all AI calls. Offline replay compares the draft with the prepared example and can restore that example.
+
+To refresh the five-node snapshot in `workflow.png`, use `uv run --no-sync candidate-feedback demo --diagram`. This sends the graph definition to Mermaid.ink before running the demo. The default demo stays offline.
 
 ## Step 2.5.3a — Benchmark the evaluator
 
@@ -143,12 +155,14 @@ uv run --no-sync candidate-feedback demo --ollama
 | `check_application` | Skip applications without a new rejection or with feedback already tracked. |
 | `sanitize_feedback` | Read the current row and send only the notes to Qwen. Keep the strengths and growth areas in state. Blank notes skip extraction. |
 | `generate_email` | Compose an email in memory using the first name, role and two feedback lists. Use a neutral template if both lists are empty. |
+| `evaluate_email` | Check the draft against the sanitized evidence. Validate neutral drafts locally. Route to saving, revision or a stop. |
+| `revise_email` | Replace the draft in memory, clear the old verdict and return to evaluation. |
 | `save_draft` | Recheck the full application against the snapshot taken during sanitization. Save the current email locally and return the receipt. |
 | `update_tracker` | Validate the receipt and set the same application's `feedback_status` to `Draft created` and `existing_draft_ref` to the draft ID. |
 
 For example, A03 now shows `Draft created` and `local-A03`. Repeating the event in this tracker skips generation. Skipped applications and failed saves leave the row untouched. If the application changes during the save, the draft remains on disk and the workflow reports the conflict. The in-memory updates reset when the demo exits. The example JSON stays unchanged.
 
-Expect five unsent files in `runs/graph-drafts/` and three skipped rows. Each run starts with the original fictional tracker. The graph checks for changes while the model is working. A reversal stops the draft. When using SQLite checkpoints, the recorded feedback can contain job-related excerpts, so treat it as private. The full notes field, removed remarks, recipient address and composed email stay out of state.
+Up to five unsent files appear in `runs/graph-drafts/`. Three rows are ineligible and the reviewer may reject additional drafts. Use a fresh `FEEDBACK_RUNTIME_DIR` to preserve earlier outputs. Each run starts with the original fictional tracker. A decision reversal stops processing. SQLite checkpoints may contain job-related excerpts, so treat them as private. The full notes field, removed remarks, recipient address, review comments and composed email stay out of state.
 
 The [offline demo](#try-the-fictional-tracker) uses the same graph with hand-written feedback. The sample commands below let you inspect individual parts of the workflow.
 

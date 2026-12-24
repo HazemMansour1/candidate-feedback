@@ -5,7 +5,7 @@ from pathlib import Path
 from pydantic import TypeAdapter
 
 from candidate_feedback.drafting import compose_draft
-from candidate_feedback.schemas import SanitizedFeedback
+from candidate_feedback.schemas import EmailDraft, EmailEvaluation, SanitizedFeedback
 
 
 class ReplayProvider:
@@ -21,3 +21,16 @@ class ReplayProvider:
         return SanitizedFeedback.model_validate(self._samples[application_id])
 
     generate_email = staticmethod(compose_draft)
+
+    def evaluate_email(self, *, draft: EmailDraft, **inputs) -> EmailEvaluation:
+        """Offline replay checks for an exact match with the prepared example."""
+        approved = draft == compose_draft(**inputs)
+        return EmailEvaluation(
+            approved=approved,
+            revision_instructions=[] if approved else ["Restore the prepared feedback."],
+        )
+
+    def revise_email(
+        self, *, draft: EmailDraft, evaluation: EmailEvaluation, **inputs
+    ) -> EmailDraft:
+        return draft if evaluation.approved else compose_draft(**inputs)

@@ -7,7 +7,9 @@ from langsmith import tracing_context
 from candidate_feedback.drafts.local import LocalDraftStore
 from candidate_feedback.nodes import (
     check_application,
+    evaluate_email,
     generate_email,
+    revise_email,
     sanitize_feedback,
     save_draft,
     update_tracker,
@@ -57,13 +59,29 @@ class FeedbackGraph:
                     ),
                 )
                 builder.add_node(
+                    "evaluate_email",
+                    lambda state, runtime: evaluate_email(
+                        state, tracker, provider, runtime.context
+                    ),
+                )
+                builder.add_node(
+                    "revise_email",
+                    lambda state, runtime: revise_email(state, tracker, provider, runtime.context),
+                )
+                builder.add_conditional_edges(
+                    "evaluate_email",
+                    lambda state: state["outcome"],
+                    {"approved": "save_draft", "revise": "revise_email", "skip": END},
+                )
+                builder.add_node(
                     "save_draft",
                     lambda state, runtime: save_draft(state, tracker, drafts, runtime.context),
                 )
                 builder.add_node("update_tracker", lambda state: update_tracker(state, tracker))
                 for source, target in (
                     ("sanitize_feedback", "generate_email"),
-                    ("generate_email", "save_draft"),
+                    ("generate_email", "evaluate_email"),
+                    ("revise_email", "evaluate_email"),
                     ("save_draft", "update_tracker"),
                 ):
                     builder.add_conditional_edges(

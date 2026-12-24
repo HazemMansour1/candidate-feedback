@@ -45,7 +45,7 @@ def main() -> int:
     check.add_argument("--ollama", action="store_true", help="Also test the local Ollama model")
     demo = commands.add_parser("demo", help="Run the LangGraph workflow on fictional applications")
     demo.add_argument("--diagram", action="store_true", help="Render workflow.png via Mermaid.ink")
-    demo.add_argument("--ollama", action="store_true", help="Use local Ollama for both model calls")
+    demo.add_argument("--ollama", action="store_true", help="Use local Ollama for the workflow")
     commands.add_parser("sanitize-samples", help="Test local Ollama on fictional interview notes")
     commands.add_parser("benchmark", help="Score the local evaluator on fictional feedback")
     commands.add_parser("evaluate-samples", help="Review fixed fictional drafts with Ollama")

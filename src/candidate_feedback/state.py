@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Literal, NotRequired, TypedDict
 
-from candidate_feedback.schemas import Application, EmailDraft
+from candidate_feedback.schemas import Application, EmailDraft, EmailEvaluation
 
 
 @dataclass(repr=False)
@@ -12,13 +12,15 @@ class RunContext:
 
     application: Application | None = None
     draft: EmailDraft | None = None
+    evaluation: EmailEvaluation | None = None
 
 
 class FeedbackState(TypedDict):
     """Start with a validated decision change. Nodes add the remaining fields."""
 
     change: dict[str, object]
-    outcome: NotRequired[Literal["eligible", "skip"]]
+    outcome: NotRequired[Literal["eligible", "approved", "revise", "skip"]]
+    revisions: NotRequired[int]
     reason: NotRequired[str]
 
     # Keep raw notes, removed remarks and personalized email text out of checkpoints.

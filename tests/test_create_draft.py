@@ -9,7 +9,7 @@ from candidate_feedback.demo import load_applications
 from candidate_feedback.drafting import compose_draft
 from candidate_feedback.drafts.local import LocalDraftStore
 from candidate_feedback.graph import FeedbackGraph
-from candidate_feedback.nodes import generate_email, sanitize_feedback, save_draft
+from candidate_feedback.nodes import evaluate_email, generate_email, sanitize_feedback, save_draft
 from candidate_feedback.providers.replay import ReplayProvider
 from candidate_feedback.state import FeedbackState, RunContext
 from candidate_feedback.trackers.memory import InMemoryTracker
@@ -29,10 +29,9 @@ def test_generation_and_saving_are_separate(tmp_path):
     assert context.draft is not None
     assert not list(tmp_path.iterdir())
 
-    # A future revision node can replace the generated draft before saving.
-    context.draft = compose_draft(
-        first_name="Mina", position="QA Engineer", strengths=[], growth_areas=[]
-    )
+    with pytest.raises(RuntimeError, match="unapproved"):
+        save_draft(state, tracker, LocalDraftStore(tmp_path), context)
+    assert evaluate_email(state, tracker, provider, context)["outcome"] == "approved"
     result = save_draft(state, tracker, LocalDraftStore(tmp_path), context)
     path = tmp_path / "local-A02.eml"
     message = BytesParser(policy=policy.default).parsebytes(path.read_bytes())

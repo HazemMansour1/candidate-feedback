@@ -109,7 +109,10 @@ def preview_demo(
             change = row.to_decision_change(row.decision)
         state = graph.run(change.model_dump(), thread_id=f"demo:{app_id}")
         if state["outcome"] == "skip":
-            print(f"{app_id}  SKIP      {change.decision} / {change.feedback_status}")
+            print(
+                f"{app_id}  SKIP      {change.decision} / {change.feedback_status} "
+                f"({state['reason']})"
+            )
             continue
 
         eligible += 1
@@ -121,7 +124,7 @@ def preview_demo(
             detail = "Neutral template (no usable feedback)"
         row = tracker.get_application(app_id)
         print(
-            f"{app_id}  ELIGIBLE  {detail}  ->  "
+            f"{app_id}  ELIGIBLE  {detail}  Revisions: {state.get('revisions', 0)}  ->  "
             f"{row.feedback_status}  {row.existing_draft_ref}.eml",
             flush=True,
         )

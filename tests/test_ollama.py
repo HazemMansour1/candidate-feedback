@@ -354,7 +354,9 @@ def omar_responses(client):
             "guidance": "",
         }
     )
-    client.chat.side_effect = [extracted, draft]
+    approved = MagicMock()
+    approved.message.content = '{"approved":true,"revision_instructions":[]}'
+    client.chat.side_effect = [extracted, draft, approved]
     return client
 
 
@@ -371,7 +373,9 @@ def test_graph_keeps_flagged_text_out_of_writing_request(
     monkeypatch.setattr(sys, "argv", ["candidate-feedback", *command])
 
     assert main() == 0
-    extraction, writing = omar_responses.chat.call_args_list
+    extraction, writing, review = omar_responses.chat.call_args_list
+    assert "Too quiet" not in review.kwargs["messages"][1]["content"]
+    assert review.kwargs["format"] == EmailEvaluation.model_json_schema()
     assert json.loads(extraction.kwargs["messages"][1]["content"]) == {
         "interview_notes": load_applications(EXAMPLES / "applications.json")["A08"].interview_notes
     }
@@ -421,7 +425,7 @@ def test_ollama_graph_checkpoints_safe_feedback_and_receipt(settings, omar_respo
         repeat = tracker.set_decision("A08", "Rejected")
         skipped = graph.run(repeat.model_dump(), thread_id="demo:A08")
         assert skipped["outcome"] == "skip" and not skipped.get("receipt")
-        assert omar_responses.chat.call_count == 2
+        assert omar_responses.chat.call_count == 3
 
 
 def test_reversal_during_extraction_skips_writing(settings, client, tmp_path):
