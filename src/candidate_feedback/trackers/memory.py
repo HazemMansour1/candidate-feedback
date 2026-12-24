@@ -28,13 +28,16 @@ class InMemoryTracker:
         self._rows[application_id] = row
         return change
 
-    def record_draft(self, application_id: str, receipt: DraftReceipt) -> None:
+    def record_draft(
+        self, application_id: str, receipt: DraftReceipt, *, expected: Application | None = None
+    ) -> None:
         """Record a confirmed draft without overwriting a newer tracker update."""
         row = self.get_application(application_id)
         if row.feedback_status == "Draft created" and row.existing_draft_ref == receipt.draft_id:
             return
         if (
-            row.decision != "Rejected"
+            (expected is not None and row != expected)
+            or row.decision != "Rejected"
             or row.feedback_status != "Not started"
             or row.existing_draft_ref is not None
         ):

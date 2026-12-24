@@ -22,14 +22,14 @@ def check_application(state: FeedbackState) -> dict[str, object]:
 
     update: dict[str, object] = {"outcome": outcome, "reason": reason}
     # A new event can reuse a checkpointed thread from a previous rejection.
-    if "feedback" in state:
-        update["feedback"] = {}
-    if "receipt" in state:
-        update["receipt"] = {}
-    if "revisions" in state:
-        update["revisions"] = 0
-    if "used_fallback" in state:
-        update["used_fallback"] = False
+    for key, empty in (
+        ("feedback", {}),
+        ("receipt", {}),
+        ("revisions", 0),
+        ("used_fallback", False),
+    ):
+        if key in state:
+            update[key] = empty
     return update
 
 
@@ -65,12 +65,8 @@ def generate_email(
     row = tracker.get_application(change.application_id)
     if row != context.application or row.to_decision_change(change.previous_decision) != change:
         return {"outcome": "skip", "reason": "Application changed before writing"}
-    feedback = state["feedback"]
     context.draft = provider.generate_email(
-        first_name=row.first_name,
-        position=row.position,
-        strengths=feedback["strengths"],
-        growth_areas=feedback["growth_areas"],
+        first_name=row.first_name, position=row.position, **state["feedback"]
     )
 
     return {"reason": "Email generated"}
@@ -167,9 +163,12 @@ def save_draft(
     }
 
 
-def update_tracker(state: FeedbackState, tracker: InMemoryTracker) -> dict[str, object]:
+def update_tracker(
+    state: FeedbackState, tracker: InMemoryTracker, context: RunContext
+) -> dict[str, object]:
     """Mark the application only after the draft store confirmed the save."""
-    change = DecisionChange.model_validate(state["change"])
+    if context.application is None:
+        raise RuntimeError("Missing application snapshot for the saved draft")
     receipt = DraftReceipt.model_validate(state["receipt"])
-    tracker.record_draft(change.application_id, receipt)
+    tracker.record_draft(context.application.application_id, receipt, expected=context.application)
     return {"reason": "Draft created and tracker updated"}

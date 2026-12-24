@@ -4,7 +4,28 @@
 
 The recruiter selects **Rejected** in Google Sheets. The agent prepares a draft in the recruiter's Gmail account and adds a link to the same application. The recruiter opens the draft in Gmail, edits it if needed and decides whether to send. There is no send action in the agent.
 
-**Step 2.5.6** adds a neutral fallback after two unsuccessful revisions. The application snapshot, draft and review instructions live in a fresh [RunContext](../src/candidate_feedback/state.py) for each invocation. Checkpoints retain the revision count but cannot restore the unsaved draft after a restart.
+## Step 2.6 — Verify the local workflow
+
+From the repository root, use a fresh output directory to keep previous previews intact.
+
+```powershell
+$env:FEEDBACK_RUNTIME_DIR = "runs/check-$([guid]::NewGuid())"
+uv run --no-sync python -m pytest -q
+uv run --no-sync candidate-feedback check
+uv run --no-sync candidate-feedback demo
+uv run --no-sync candidate-feedback demo
+```
+
+Both offline runs should leave the same five unaddressed previews in the drafts folder.
+The tests exercise duplicate events, edited files, model failures and changes during saving.
+The Ollama tests use scripted replies and require the integrations extra.
+For a live check, run `uv run --no-sync candidate-feedback demo --ollama` with the
+configured local model. Inspect the wording against the notes, especially whether
+each growth topic is supported. An automated approval still requires HR review.
+
+## Review loop
+
+The application snapshot, draft and review instructions live in a fresh [RunContext](../src/candidate_feedback/state.py) for each invocation. Checkpoints retain the revision count but cannot restore the unsaved draft after a restart.
 
 ```mermaid
 flowchart TD
@@ -159,7 +180,7 @@ uv run --no-sync candidate-feedback demo --ollama
 | `revise_email` | Replace the draft in memory, clear the old verdict and return to evaluation. |
 | `neutral_fallback` | Discard rejected wording after two revisions and prepare a neutral draft locally. |
 | `save_draft` | Recheck the full application against the snapshot taken during sanitization. Save the current email locally and return the receipt. |
-| `update_tracker` | Validate the receipt and set the same application's `feedback_status` to `Draft created` and `existing_draft_ref` to the draft ID. |
+| `update_tracker` | Compare the current application with the snapshot used to write the email. If unchanged, record the receipt and mark the draft as created. |
 
 For example, A03 now shows `Draft created` and `local-A03`. Repeating the event in this tracker skips generation. Skipped applications and failed saves leave the row untouched. If the application changes during the save, the draft remains on disk and the workflow reports the conflict. The in-memory updates reset when the demo exits. The example JSON stays unchanged.
 

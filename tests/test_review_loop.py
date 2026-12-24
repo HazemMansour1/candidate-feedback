@@ -73,6 +73,26 @@ def test_save_approved_revision_or_neutral_fallback(tmp_path, reviews):
         drafts.save.assert_called_once_with("A02", neutral)
 
 
+def test_replayed_trigger_after_fallback_does_not_repeat_work(tmp_path):
+    tracker = InMemoryTracker(load_applications(EXAMPLES / "applications.json"))
+    event = tracker.set_decision("A02", "Rejected").model_dump()
+    provider = Mock(wraps=ReplayProvider(EXAMPLES / "feedback.json"))
+    provider.evaluate_email.return_value = REJECT
+    drafts = Mock(wraps=LocalDraftStore(tmp_path))
+    with SqliteSaver.from_conn_string(":memory:") as saver:
+        graph = FeedbackGraph(saver, tracker=tracker, provider=provider, drafts=drafts)
+        first = graph.run(event, thread_id="demo:A02")
+        assert first["used_fallback"] and first["revisions"] == 2
+        repeat = graph.run(event, thread_id="demo:A02")
+        assert repeat["outcome"] == "skip"
+        assert not repeat["receipt"] and not repeat["feedback"]
+        assert not repeat["used_fallback"] and repeat["revisions"] == 0
+    provider.sanitize.assert_called_once()
+    provider.generate_email.assert_called_once()
+    assert provider.evaluate_email.call_count == 3
+    drafts.save.assert_called_once()
+
+
 def test_decision_reversal_on_final_review_blocks_fallback(tmp_path):
     tracker = InMemoryTracker(load_applications(EXAMPLES / "applications.json"))
     change = tracker.set_decision("A02", "Rejected")

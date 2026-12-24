@@ -1,6 +1,8 @@
 import json
 import shutil
 import sys
+from email import policy
+from email.parser import BytesParser
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -17,6 +19,12 @@ from candidate_feedback.settings import Settings
 from candidate_feedback.trackers.memory import InMemoryTracker
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+
+
+def chat_response(payload):
+    response = MagicMock()
+    response.message.content = json.dumps(payload)
+    return response
 
 
 @pytest.fixture
@@ -85,12 +93,7 @@ def test_revision_samples_stop_after_one_attempt(settings, client, monkeypatch, 
         "recognition": "We appreciated your SQL skills.",
         "guidance": "Building data validation skills could help you produce reliable reports.",
     }
-    responses = []
-    for payload in (good, bad, edit, bad):
-        response = MagicMock()
-        response.message.content = json.dumps(payload)
-        responses.append(response)
-    client.chat.side_effect = responses
+    client.chat.side_effect = [chat_response(reply) for reply in (good, bad, edit, bad)]
     monkeypatch.setattr(sys, "argv", ["candidate-feedback", "revise-samples"])
     assert main() == 0
     output = capsys.readouterr().out
@@ -395,6 +398,52 @@ def test_graph_keeps_flagged_text_out_of_writing_request(
     assert not Path("drafts").exists()
 
 
+@pytest.mark.parametrize("approve_revision", [True, False])
+def test_demo_reviews_revisions_before_writing_the_file(
+    settings, client, monkeypatch, capsys, approve_revision
+):
+    """Run the CLI through the real graph and file store with scripted Ollama replies."""
+    Path("examples").mkdir()
+    shutil.copy(EXAMPLES / "applications.json", "examples")
+    monkeypatch.setattr("candidate_feedback.demo.REJECT_IDS", {"A08"})
+    monkeypatch.setattr(sys, "argv", ["candidate-feedback", "demo", "--ollama"])
+
+    reject = {"approved": False, "revision_instructions": ["Remove unsupported praise."]}
+    approve = {"approved": True, "revision_instructions": []}
+    revised = {"recognition": "We appreciated your data quality skills.", "guidance": ""}
+    replies = [
+        {
+            "safe_strengths": ["Found a duplicate join key and corrected the totals."],
+            "safe_growth_areas": [],
+            "flagged_notes_removed": ["Too quiet for our team."],
+        },
+        {"recognition": "We appreciated your negotiation skills.", "guidance": ""},
+        reject,
+        revised,
+        approve if approve_revision else reject,
+    ]
+    if not approve_revision:
+        replies.extend([revised, reject])
+    client.chat.side_effect = [chat_response(reply) for reply in replies]
+
+    assert main() == 0
+    assert client.chat.call_count == len(replies)
+    for call in client.chat.call_args_list[1:]:
+        assert "Too quiet" not in call.kwargs["messages"][1]["content"]
+    output = capsys.readouterr().out
+    assert "Draft created  local-A08.eml" in output
+    assert ("Neutral fallback" in output) is (not approve_revision)
+    path = Path("graph-drafts/local-A08.eml")
+    assert list(path.parent.glob("*.eml")) == [path]
+    message = BytesParser(policy=policy.default).parsebytes(path.read_bytes())
+    assert message["X-Unsent"] == "1"
+    assert not any(header in message for header in ("To", "Cc", "Bcc"))
+    body = message.get_content()
+    assert ("data quality skills" in body) is approve_revision
+    for private in ("negotiation skills", "Too quiet", "Remove unsupported praise"):
+        assert private not in body and private not in output
+
+
 def test_ollama_graph_checkpoints_safe_feedback_and_receipt(settings, omar_responses):
     tracker = InMemoryTracker(load_applications(EXAMPLES / "applications.json"))
     change = tracker.set_decision("A08", "Rejected")
@@ -561,18 +610,16 @@ def test_reframe_personal_only_uses_neutral_drafts(settings, client, monkeypatch
     source = EXAMPLES / "reframing.json"
     rows = json.loads(source.read_text(encoding="utf-8"))[:3]
     (examples / "reframing.json").write_text(json.dumps(rows), encoding="utf-8")
-    responses = []
-    for row in rows:
-        response = MagicMock()
-        response.message.content = json.dumps(
+    client.chat.side_effect = [
+        chat_response(
             {
                 "safe_strengths": [],
                 "safe_growth_areas": [],
                 "flagged_notes_removed": [row["interview_notes"]],
             }
         )
-        responses.append(response)
-    client.chat.side_effect = responses
+        for row in rows
+    ]
     monkeypatch.setattr(sys, "argv", ["candidate-feedback", "compose-samples", "--reframe"])
     assert main() == 0
     assert client.chat.call_count == 3  # Extraction only.

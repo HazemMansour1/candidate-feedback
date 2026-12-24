@@ -77,7 +77,10 @@ class FeedbackGraph:
                     "save_draft",
                     lambda state, runtime: save_draft(state, tracker, drafts, runtime.context),
                 )
-                builder.add_node("update_tracker", lambda state: update_tracker(state, tracker))
+                builder.add_node(
+                    "update_tracker",
+                    lambda state, runtime: update_tracker(state, tracker, runtime.context),
+                )
                 builder.add_conditional_edges(
                     "evaluate_email",
                     lambda state: state["outcome"],

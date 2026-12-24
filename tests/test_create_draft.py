@@ -108,6 +108,31 @@ def test_reversal_during_composition_prevents_saving(tmp_path, monkeypatch):
     assert not list(tmp_path.iterdir())
 
 
+def test_notes_changed_during_save_leave_new_record_untouched(tmp_path, monkeypatch):
+    tracker = InMemoryTracker(load_applications(EXAMPLES / "applications.json"))
+    change = tracker.set_decision("A02", "Rejected")
+    drafts = LocalDraftStore(tmp_path)
+    save = drafts.save
+
+    def save_during_edit(application_id, draft):
+        receipt = save(application_id, draft)
+        # Simulate a spreadsheet edit that leaves the decision unchanged.
+        tracker._rows[application_id].interview_notes = "Revised notes"
+        return receipt
+
+    monkeypatch.setattr(drafts, "save", save_during_edit)
+    graph = FeedbackGraph(
+        tracker=tracker, provider=ReplayProvider(EXAMPLES / "feedback.json"), drafts=drafts
+    )
+    with pytest.raises(RuntimeError, match="application changed"):
+        graph.run(change.model_dump(), thread_id="demo:A02")
+    assert (tmp_path / "local-A02.eml").is_file()
+    current = tracker.get_application("A02")
+    assert current.interview_notes == "Revised notes"
+    assert current.feedback_status == "Not started"
+    assert current.existing_draft_ref is None
+
+
 def test_failed_save_does_not_mark_the_application(tmp_path):
     tracker = InMemoryTracker(load_applications(EXAMPLES / "applications.json"))
     change = tracker.set_decision("A03", "Rejected")

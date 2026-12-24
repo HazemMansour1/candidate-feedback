@@ -7,8 +7,7 @@ sentence in a warm voice, for example "We appreciated your ability to ..."
 or "Your work on ... stood out to us." Choose wording that fits the skill.
 Describe only the skill demonstrated. Do not infer broader ability or traits.
 No "shows", "demonstrates", or extra praise. Avoid technical details.
-Translate technical actions into professional abilities. For data corrections,
-focus on spotting and resolving data quality issues rather than tables or totals.
+Translate technical actions into professional abilities in the same subject area.
 Mention the skill, not the tool or the exercise.
 
 guidance: If growth_areas is empty return "". Otherwise start with
@@ -16,9 +15,9 @@ guidance: If growth_areas is empty return "". Otherwise start with
 and a short, clear benefit for future work. Stop after the benefit. Omit how to
 achieve it. Do not use "by", "such as" or examples. Never praise the missing skill or
 describe the missed step. Use natural, specific language for the skill and benefit.
-- Duplicate records relate to data validation skills and reliable analysis.
-- For customer conversations, developing active listening skills helps people understand customer needs.
-- Explaining a design choice relates to technical communication and clarity.
+Keep the subject of the observation in growth_areas. Name the broader skill
+in that same subject and describe why it matters at work. A missing detail
+alone is not evidence of poor communication. Never invent a different topic.
 
 Never supply an opening, decision, reason for rejection, comparison, closing or
 signature. The sender adds encouragement if only strengths exist. No promises,
