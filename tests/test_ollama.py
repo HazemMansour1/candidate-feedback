@@ -16,6 +16,7 @@ from candidate_feedback.graph import FeedbackGraph
 from candidate_feedback.providers.ollama import PROMPTS, OllamaProvider
 from candidate_feedback.schemas import EmailDraft, EmailEvaluation, SanitizedFeedback
 from candidate_feedback.settings import Settings
+from candidate_feedback.tracing import WorkflowTrace
 from candidate_feedback.trackers.memory import InMemoryTracker
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
@@ -360,7 +361,58 @@ def omar_responses(client):
     approved = MagicMock()
     approved.message.content = '{"approved":true,"revision_instructions":[]}'
     client.chat.side_effect = [extracted, draft, approved]
+    for response in (extracted, draft, approved):
+        response.prompt_eval_count = 42
+        response.eval_count = 10
     return client
+
+
+@pytest.mark.parametrize("detailed", [False, True])
+def test_generations_match_real_requests(settings, omar_responses, tmp_path, detailed):
+    tracker = InMemoryTracker(load_applications(EXAMPLES / "applications.json"))
+    graph = FeedbackGraph(
+        tracker=tracker, provider=OllamaProvider(settings), drafts=LocalDraftStore(tmp_path)
+    )
+    client = MagicMock()
+    for app_id in ("A08", "A05"):
+        event = tracker.set_decision(app_id, "Rejected")
+        graph.run(
+            event.model_dump(),
+            thread_id=app_id,
+            observer=WorkflowTrace(client, trace_content=detailed),
+        )
+    node = client.start_observation.return_value.start_observation.return_value
+    assert node.start_observation.call_count == omar_responses.chat.call_count == 3
+    request = node.start_observation.call_args.kwargs
+    assert request["as_type"] == "generation"
+    assert request["model"] == settings.ollama_model
+    generation = node.start_observation.return_value
+    response = generation.update.call_args.kwargs
+    assert response["usage_details"] == {"input": 42, "output": 10}
+    assert generation.end.call_count == 3
+    if detailed:
+        assert "[Candidate]" in str(request["input"])
+        assert "approved" in response["output"]
+    else:
+        assert request["input"] is None and response["output"] is None
+    assert "Omar" not in repr(client.mock_calls)
+
+
+def test_failed_generation_closes_without_exporting_error(settings, client, tmp_path):
+    tracker = InMemoryTracker(load_applications(EXAMPLES / "applications.json"))
+    graph = FeedbackGraph(
+        tracker=tracker, provider=OllamaProvider(settings), drafts=LocalDraftStore(tmp_path)
+    )
+    observer = WorkflowTrace(MagicMock())
+    client.chat.side_effect = ConnectionError("private message")
+    event = tracker.set_decision("A08", "Rejected")
+    with pytest.raises(RuntimeError, match="Cannot reach Ollama"):
+        graph.run(event.model_dump(), thread_id="A08", observer=observer)
+    node = observer.client.start_observation.return_value.start_observation.return_value
+    generation = node.start_observation.return_value
+    generation.update.assert_called_once_with(level="ERROR")
+    generation.end.assert_called_once()
+    assert "private message" not in repr(observer.client.mock_calls)
 
 
 @pytest.mark.parametrize(

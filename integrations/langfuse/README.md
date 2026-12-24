@@ -51,16 +51,25 @@ uv run --no-sync candidate-feedback demo --ollama --langfuse --trace-content
 ```
 
 Open a `candidate-feedback-demo` trace. The root pairs the original notes
-with the final saved email. Skipped rows have no content.
+with the final saved email. Skipped rows show the decision and skip reason only.
 
 | Step | What to inspect |
 | --- | --- |
+| `check_application` | Previous and current decision, draft status, eligibility and reason |
 | `sanitize_feedback` | Original notes, retained observations and removed remarks |
 | `generate_email` | Writer's feedback lists and first draft |
 | `evaluate_email` | Reviewed email, decision and requested edits |
 | `revise_email` | Previous draft, instructions and revised email |
-| `neutral_fallback` | Replacement after two failed revisions |
-| `save_draft` | Final email |
+| `neutral_fallback` | Revision count, reason and replacement email |
+| `save_draft` | Final email and save confirmation |
+| `update_tracker` | Previous status, save confirmation and new tracker status |
+
+Expand a node to see each actual Ollama request as an `ollama.chat` generation.
+Standard traces show model settings, elapsed time and reported token counts.
+Detailed traces also show redacted system and user messages and the response
+before Python validates it. The parent node shows the processed result.
+Offline replay, template-only steps and local checks make no model requests.
+Run the demo again to see new fields. Existing traces stay unchanged.
 
 Detailed traces persist in Docker volumes. The demo checks the source,
 tracker and example email domain, and masks the candidate's first name,

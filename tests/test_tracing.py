@@ -44,6 +44,22 @@ def test_detailed_demo_shows_content_without_identifiers(tmp_path):
     preview_demo(EXAMPLES, tmp_path, langfuse=client, trace_content=True)
     root = client.start_observation.return_value
     assert root.update.call_args_list.count(call(metadata={"outcome": "skip"})) == 3
+    node = root.start_observation.return_value
+    node.update.assert_any_call(
+        input={
+            "previous_decision": "Interviewing",
+            "decision": "Rejected",
+            "feedback_status": "Not started",
+            "has_draft": False,
+        }
+    )
+    node.update.assert_any_call(output={"outcome": "skip", "reason": "No new rejection"})
+    node.update.assert_any_call(output={"draft_saved": True})
+    node.update.assert_any_call(input={"feedback_status": "Not started", "draft_saved": True})
+    node.update.assert_any_call(
+        output={"tracker_updated": True, "feedback_status": "Draft created"}
+    )
+    node.start_observation.assert_not_called()
     exported = repr(client.mock_calls)
     for text in ("flagged_notes_removed", "Too quiet", "Hi [Candidate]", "interview_notes"):
         assert text in exported

@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, StrictInt
 from candidate_feedback.drafting import DECISION, compose_draft
 from candidate_feedback.schemas import EmailDraft, EmailEvaluation, SanitizedFeedback
 from candidate_feedback.settings import Settings
+from candidate_feedback.tracing import traced_chat
 
 Response = TypeVar("Response", bound=BaseModel)
 PROMPTS = Path(__file__).resolve().parents[1] / "prompts"
@@ -49,7 +50,8 @@ class OllamaProvider:
                 trust_env=False,
                 follow_redirects=False,
             ) as client:
-                result = client.chat(
+                result = traced_chat(
+                    client,
                     model=self.model,
                     messages=[
                         {"role": "system", "content": instructions},

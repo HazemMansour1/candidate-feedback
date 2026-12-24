@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from langchain_core.callbacks import BaseCallbackHandler
+from langchain_core.runnables.config import ensure_config
 
 from candidate_feedback.state import RunContext
 
@@ -70,6 +71,20 @@ class WorkflowTrace(BaseCallbackHandler):
             span = root.start_observation(name=name)
             self.spans[run_id] = (name, span)
             ctx = self.context
+            if ctx and name == "check_application":
+                fields = ("previous_decision", "decision", "feedback_status", "has_draft")
+                span.update(input={key: inputs["change"][key] for key in fields})
+            if ctx and name == "neutral_fallback":
+                span.update(input={"revisions": inputs["revisions"], "reason": inputs["reason"]})
+            if ctx and name == "save_draft":
+                span.update(input=self._redact(ctx.draft.email_content()))
+            if ctx and name == "update_tracker":
+                span.update(
+                    input={
+                        "feedback_status": inputs["change"]["feedback_status"],
+                        "draft_saved": bool(inputs.get("receipt")),
+                    }
+                )
             if ctx and name == "generate_email":
                 span.update(input=self._redact(inputs["feedback"]))
             if ctx and name == "revise_email":
@@ -97,7 +112,12 @@ class WorkflowTrace(BaseCallbackHandler):
 
     def _content(self, name, span, data):
         ctx = self.context
-        if not ctx or not ctx.application or data.get("outcome") == "skip":
+        if not ctx:
+            return
+        if name == "check_application" or data.get("outcome") == "skip":
+            span.update(output={"outcome": data["outcome"], "reason": data["reason"]})
+            return
+        if not ctx.application:
             return
         notes = {"interview_notes": ctx.application.interview_notes}
         if name == "sanitize_feedback":
@@ -108,8 +128,12 @@ class WorkflowTrace(BaseCallbackHandler):
                 input=self._redact(ctx.draft.email_content()),
                 output=self._redact(ctx.evaluation.model_dump()),
             )
-        elif name in ("generate_email", "revise_email", "neutral_fallback", "save_draft"):
+        elif name in ("generate_email", "revise_email", "neutral_fallback"):
             span.update(output=self._redact(ctx.draft.email_content()))
+        elif name == "save_draft":
+            span.update(output={"draft_saved": bool(data.get("receipt"))})
+        elif name == "update_tracker":
+            span.update(output={"tracker_updated": True, "feedback_status": "Draft created"})
         elif name == "candidate-feedback-demo" and data.get("receipt"):
             span.update(input=self._redact(notes), output=self._redact(ctx.draft.email_content()))
 
@@ -141,3 +165,39 @@ class WorkflowTrace(BaseCallbackHandler):
         if span is not None:
             span.update(level="ERROR")
             span.end()
+
+
+def traced_chat(client, **request):
+    """Attach each actual Ollama request to the current LangGraph node."""
+    callbacks = ensure_config().get("callbacks")
+    for observer in getattr(callbacks, "handlers", ()):
+        if isinstance(observer, WorkflowTrace) and callbacks.parent_run_id in observer.spans:
+            break
+    else:
+        return client.chat(**request)
+
+    _, parent = observer.spans[callbacks.parent_run_id]
+    generation = parent.start_observation(
+        name="ollama.chat",
+        as_type="generation",
+        model=request["model"],
+        model_parameters={**request["options"], "think": request["think"]},
+        input=observer._redact(request["messages"]) if observer.trace_content else None,
+    )
+    try:
+        result = client.chat(**request)
+        usage = {
+            key: count
+            for key, count in (("input", result.prompt_eval_count), ("output", result.eval_count))
+            if isinstance(count, int)
+        }
+        generation.update(
+            usage_details=usage,
+            output=observer._redact(result.message.content) if observer.trace_content else None,
+        )
+        return result
+    except Exception:
+        generation.update(level="ERROR")
+        raise
+    finally:
+        generation.end()
