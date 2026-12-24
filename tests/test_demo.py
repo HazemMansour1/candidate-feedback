@@ -29,6 +29,10 @@ def test_demo_is_offline_repeatable_and_keeps_notes_private(tmp_path, monkeypatc
         assert main() == 0
         output = capsys.readouterr().out
         assert "5 eligible, 3 skipped" in output
+        assert "3 personalized, 2 neutral templates, 0 fallbacks" in output
+        assert "First-pass approval    3/3 (100.0%)" in output
+        assert "Revision success       N/A" in output
+        assert "LLM calls              0" in output
         assert "A01  SKIP      Rejected / Draft created" in output
         assert "A06  SKIP      Interviewing / Not started" in output
         assert "A07  SKIP      Rejected / Sent" in output

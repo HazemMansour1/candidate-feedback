@@ -7,6 +7,7 @@ from typing import TypeVar
 from pydantic import BaseModel, Field, StrictInt
 
 from candidate_feedback.drafting import DECISION, compose_draft
+from candidate_feedback.metrics import WorkflowMetrics
 from candidate_feedback.schemas import EmailDraft, EmailEvaluation, SanitizedFeedback
 from candidate_feedback.settings import Settings
 from candidate_feedback.tracing import traced_chat
@@ -31,6 +32,7 @@ class OllamaProvider:
             raise ValueError("Use a local loopback address for FEEDBACK_OLLAMA_HOST.")
         self.host = str(host).rstrip("/")
         self.model = settings.ollama_model
+        self.metrics: WorkflowMetrics | None = None
 
     def generate(self, *, instructions: str, prompt: str, schema: type[Response]) -> Response:
         """Request JSON matching the schema and validate it before returning."""
@@ -50,6 +52,8 @@ class OllamaProvider:
                 trust_env=False,
                 follow_redirects=False,
             ) as client:
+                if self.metrics:
+                    self.metrics.calls += 1
                 result = traced_chat(
                     client,
                     model=self.model,
@@ -62,6 +66,8 @@ class OllamaProvider:
                     think=False,
                     options={"temperature": 0, "num_ctx": 4096, "num_predict": 512},
                 )
+            if self.metrics:
+                self.metrics.record_tokens(result.prompt_eval_count, result.eval_count)
             return schema.model_validate_json(result.message.content or "")
         except ResponseError as exc:
             if exc.status_code == 404:

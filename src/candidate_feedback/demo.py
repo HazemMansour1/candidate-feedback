@@ -2,11 +2,13 @@
 
 import json
 from pathlib import Path
+from time import perf_counter
 
 from pydantic import TypeAdapter
 
 from candidate_feedback.drafts.local import LocalDraftStore
 from candidate_feedback.graph import FeedbackGraph
+from candidate_feedback.metrics import WorkflowMetrics
 from candidate_feedback.providers.ollama import OllamaProvider
 from candidate_feedback.providers.replay import ReplayProvider
 from candidate_feedback.schemas import Application, EmailDraft
@@ -110,7 +112,7 @@ def preview_demo(
     graph = FeedbackGraph(tracker=tracker, provider=provider, drafts=drafts)
     if diagram:
         Path("workflow.png").write_bytes(graph._graph.get_graph().draw_mermaid_png())
-    eligible = 0
+    metrics = WorkflowMetrics(received=len(applications))
     mode = ollama.model if ollama else "Offline demo"
     print(f"LangGraph | {mode} | Fictional applications and local drafts", flush=True)
     for app_id in applications:
@@ -120,7 +122,19 @@ def preview_demo(
             row = tracker.get_application(app_id)
             change = row.to_decision_change(row.decision)
         observer = WorkflowTrace(langfuse, trace_content=trace_content) if langfuse else None
-        state = graph.run(change.model_dump(), thread_id=f"demo:{app_id}", observer=observer)
+        if ollama:
+            ollama.metrics = metrics
+        start = perf_counter()
+        try:
+            state = graph.run(change.model_dump(), thread_id=f"demo:{app_id}", observer=observer)
+        except (OSError, ValueError, RuntimeError):
+            metrics.failed += 1
+            print(metrics.summary(mode), flush=True)
+            raise
+        finally:
+            if ollama:
+                ollama.metrics = None
+        metrics.record(state, perf_counter() - start)
         if state["outcome"] == "skip":
             print(
                 f"{app_id}  SKIP      {change.decision} / {change.feedback_status} "
@@ -128,7 +142,6 @@ def preview_demo(
             )
             continue
 
-        eligible += 1
         feedback = state["feedback"]
         strengths = len(feedback["strengths"])
         growth = len(feedback["growth_areas"])
@@ -143,5 +156,5 @@ def preview_demo(
             f"{row.feedback_status}  {row.existing_draft_ref}.eml",
             flush=True,
         )
-    print(f"{eligible} eligible, {len(applications) - eligible} skipped")
-    print(f"Local drafts in {drafts_dir}. Recipient fields are blank. No messages sent.")
+    print(metrics.summary(mode))
+    print(f"\nLocal drafts in {drafts_dir}. Recipient fields are blank. No messages sent.")

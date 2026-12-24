@@ -476,7 +476,11 @@ def test_demo_reviews_revisions_before_writing_the_file(
     ]
     if not approve_revision:
         replies.extend([revised, reject])
-    client.chat.side_effect = [chat_response(reply) for reply in replies]
+    responses = [chat_response(reply) for reply in replies]
+    for response in responses:
+        response.prompt_eval_count = 100
+        response.eval_count = 20
+    client.chat.side_effect = responses
 
     assert main() == 0
     assert client.chat.call_count == len(replies)
@@ -485,6 +489,11 @@ def test_demo_reviews_revisions_before_writing_the_file(
     output = capsys.readouterr().out
     assert "Draft created  local-A08.eml" in output
     assert ("Neutral fallback" in output) is (not approve_revision)
+    assert f"LLM calls              {len(replies)}" in output
+    assert f"Tokens                 {120 * len(replies)}" in output
+    assert "First-pass approval    0/1 (0.0%)" in output
+    success = "1/1 (100.0%)" if approve_revision else "0/1 (0.0%)"
+    assert f"Revision success       {success}" in output
     path = Path("graph-drafts/local-A08.eml")
     assert list(path.parent.glob("*.eml")) == [path]
     message = BytesParser(policy=policy.default).parsebytes(path.read_bytes())
