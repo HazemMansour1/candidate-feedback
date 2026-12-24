@@ -1,0 +1,100 @@
+# Local tracing only. Based on https://github.com/langfuse/langfuse/blob/main/docker-compose.yml
+name: candidate-feedback-langfuse
+
+x-app: &app
+  depends_on:
+    postgres: {condition: service_healthy}
+    clickhouse: {condition: service_healthy}
+    redis: {condition: service_healthy}
+    minio: {condition: service_healthy}
+  environment: &common
+    NEXTAUTH_URL: http://localhost:3000
+    DATABASE_URL: postgresql://postgres:${LF_DB:?}@postgres:5432/postgres
+    SALT: ${LF_SALT:?}
+    ENCRYPTION_KEY: ${LF_ENCRYPTION:?}
+    TELEMETRY_ENABLED: "false"
+    CLICKHOUSE_MIGRATION_URL: clickhouse://clickhouse:9000
+    CLICKHOUSE_URL: http://clickhouse:8123
+    CLICKHOUSE_USER: clickhouse
+    CLICKHOUSE_PASSWORD: ${LF_CLICKHOUSE:?}
+    CLICKHOUSE_CLUSTER_ENABLED: "false"
+    REDIS_HOST: redis
+    REDIS_PORT: "6379"
+    REDIS_AUTH: ${LF_REDIS:?}
+    LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+    LANGFUSE_S3_EVENT_UPLOAD_REGION: auto
+    LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: minio
+    LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${LF_STORAGE:?}
+    LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://minio:9000
+    LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+    LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
+
+services:
+  web:
+    <<: *app
+    image: docker.langfuse.com/langfuse/langfuse:4
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      <<: *common
+      NEXTAUTH_SECRET: ${LF_AUTH:?}
+      AUTH_DISABLE_SIGNUP: "true"
+      LANGFUSE_INIT_ORG_ID: local-demo
+      LANGFUSE_INIT_ORG_NAME: Local Demo
+      LANGFUSE_INIT_PROJECT_ID: candidate-feedback
+      LANGFUSE_INIT_PROJECT_NAME: Candidate Feedback
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LF_PUBLIC_KEY:?}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LF_SECRET_KEY:?}
+      LANGFUSE_INIT_USER_EMAIL: recruiter@example.com
+      LANGFUSE_INIT_USER_NAME: Local Recruiter
+      LANGFUSE_INIT_USER_PASSWORD: ${LF_PASSWORD:?}
+
+  worker:
+    <<: *app
+    image: docker.langfuse.com/langfuse/langfuse-worker:4
+
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_PASSWORD: ${LF_DB:?}
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 5s
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.3.62.3
+    user: "101:101"
+    environment:
+      CLICKHOUSE_USER: clickhouse
+      CLICKHOUSE_PASSWORD: ${LF_CLICKHOUSE:?}
+    volumes: ["clickhouse:/var/lib/clickhouse"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8123/ping"]
+      interval: 5s
+      retries: 12
+
+  minio:
+    image: cgr.dev/chainguard/minio
+    entrypoint: sh
+    command: -c 'mkdir -p /data/langfuse && minio server /data'
+    environment:
+      MINIO_ROOT_USER: minio
+      MINIO_ROOT_PASSWORD: ${LF_STORAGE:?}
+    volumes: ["minio:/data"]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+
+  redis:
+    image: redis:7
+    command: --requirepass ${LF_REDIS:?} --maxmemory-policy noeviction
+    volumes: ["redis:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+
+volumes:
+  postgres:
+  clickhouse:
+  minio:
+  redis:
