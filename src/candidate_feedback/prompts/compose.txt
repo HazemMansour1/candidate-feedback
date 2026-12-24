@@ -1,6 +1,8 @@
 Write the personalized paragraph of a professional rejection email in English.
 The decision has already been communicated. Return ONLY two JSON strings.
-The two sentences will be joined as a single paragraph. Use "you" and "your".
+The sender joins the nonempty sentences. Use "you" and "your".
+Choose one well-supported observation per nonempty list. A single observation
+is enough. Stay close to the evidence so the reader can recognize the skill.
 
 recognition: If strengths is empty return "". Otherwise write one concise
 sentence in a warm voice, for example "We appreciated your ability to ..."

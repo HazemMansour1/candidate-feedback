@@ -6,6 +6,7 @@ from candidate_feedback.schemas import EmailDraft
 
 DECISION = "Unfortunately, we've decided not to move forward with your application at this time."
 SIGNATURE = "Warm regards,\nThe Recruiting Team"
+ENCOURAGEMENT = " We hope you continue to build on that strength in your next role."
 
 
 def compose_draft(
@@ -20,7 +21,7 @@ def compose_draft(
     closing = "Thank you again for considering us. We wish you every success in your job search."
     feedback = " ".join(" ".join(strengths + growth_areas).split())
     if strengths and not growth_areas:
-        feedback += " We hope you continue to build on that strength in your next role."
+        feedback += ENCOURAGEMENT
 
     def render(paragraph: str) -> EmailDraft:
         parts = [f"Hi {first_name},", opening, DECISION, paragraph, closing, SIGNATURE]

@@ -105,7 +105,7 @@ def test_revision_samples_stop_after_one_attempt(settings, client, monkeypatch, 
     assert original.pop("feedback") in cases[1]["draft"]["email_body"]
     assert json.loads(revision.kwargs["messages"][1]["content"]) == {
         **original,
-        "draft": cases[1]["draft"],
+        "feedback": cases[1]["draft"]["email_body"].split("\n\n")[3],
         "revision_instructions": bad["revision_instructions"],
     }
     reviewed = json.loads(second.kwargs["messages"][1]["content"])
@@ -365,6 +365,37 @@ def omar_responses(client):
         response.prompt_eval_count = 42
         response.eval_count = 10
     return client
+
+
+def test_reviewer_and_reviser_only_receive_editable_text(settings, client):
+    provider = OllamaProvider(settings)
+    inputs = dict(
+        first_name="Omar",
+        position="Data Analyst",
+        strengths=["Found a duplicate join key and corrected the totals."],
+        growth_areas=[],
+        draft=EmailDraft(
+            email_subject="An update on your Data Analyst application", email_body=BODY
+        ),
+    )
+    client.chat.side_effect = [
+        chat_response({"approved": False, "revision_instructions": ["Use a clearer skill."]}),
+        chat_response({"recognition": "We appreciated your data quality skills.", "guidance": ""}),
+    ]
+    review = provider.evaluate_email(**inputs)
+    revised = provider.revise_email(**inputs, evaluation=review)
+    assert revised.email_body.count("We hope you continue") == 1
+    for request in client.chat.call_args_list:
+        payload = json.loads(request.kwargs["messages"][1]["content"])
+        assert (
+            payload["feedback"]
+            == "We appreciated your ability to spot and resolve data quality issues."
+        )
+        assert "draft" not in payload
+    assert (
+        "Never require a development area"
+        in client.chat.call_args_list[0].kwargs["messages"][0]["content"]
+    )
 
 
 @pytest.mark.parametrize("detailed", [False, True])

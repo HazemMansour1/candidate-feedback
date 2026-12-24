@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from langgraph.checkpoint.sqlite import SqliteSaver
 from pydantic import ValidationError
 
+from candidate_feedback.batch import run_batch
 from candidate_feedback.benchmark import benchmark
 from candidate_feedback.demo import evaluate_samples, preview_demo, sanitize_samples
 from candidate_feedback.graph import FeedbackGraph
@@ -53,6 +54,10 @@ def main() -> int:
     demo.add_argument("--ollama", action="store_true", help="Use local Ollama for the workflow")
     commands.add_parser("sanitize-samples", help="Test local Ollama on fictional interview notes")
     commands.add_parser("benchmark", help="Score the local evaluator on fictional feedback")
+    batch = commands.add_parser("batch", help="Check 200 fictional decision changes")
+    batch.add_argument("--ollama", action="store_true", help="Run the full drafting workflow")
+    batch.add_argument("--case", action="append", help="Run one fictional ID, repeat for more")
+    batch.add_argument("--langfuse", action="store_true", help="Trace live workflow metrics")
     commands.add_parser("evaluate-samples", help="Review fixed fictional drafts with Ollama")
     commands.add_parser("revise-samples", help="Revise rejected examples once and review again")
     compose = commands.add_parser("compose-samples", help="Write local sample drafts with Ollama")
@@ -79,6 +84,17 @@ def main() -> int:
                 )
                 provider.check_connection()
                 print(f"OK  Ollama {provider.model} returned a validated JSON response")
+        elif args.command == "batch":
+            if args.langfuse and not args.ollama:
+                parser.error("batch --langfuse requires --ollama")
+            with local_tracing(args.langfuse) as client:
+                return run_batch(
+                    Path("examples/candidates_200.json"),
+                    Settings(),
+                    live=args.ollama,
+                    case_ids=args.case,
+                    langfuse=client,
+                )
         elif args.command == "benchmark":
             return benchmark(Path("examples/benchmark.json"), OllamaProvider(Settings()))
         elif args.command == "sanitize-samples":

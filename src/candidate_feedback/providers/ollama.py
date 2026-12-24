@@ -6,7 +6,7 @@ from typing import TypeVar
 
 from pydantic import BaseModel, Field, StrictInt
 
-from candidate_feedback.drafting import DECISION, compose_draft
+from candidate_feedback.drafting import DECISION, ENCOURAGEMENT, compose_draft
 from candidate_feedback.metrics import WorkflowMetrics
 from candidate_feedback.schemas import EmailDraft, EmailEvaluation, SanitizedFeedback
 from candidate_feedback.settings import Settings
@@ -192,7 +192,23 @@ class OllamaProvider:
         issue = self._layout_issue(draft, first_name, position)
         if issue:
             return EmailEvaluation(approved=False, revision_instructions=[issue])
-        paragraph = draft.email_body.replace("\r\n", "\n").split("\n\n")[3]
+        paragraph = self._editable_feedback(draft, growth_areas)
+        if not growth_areas:
+            rule = (
+                "Any criticism or praise for a second skill without separate evidence. "
+                "Only strengths are supplied. Supported appreciation is sufficient. "
+                "Encouragement is optional. Never require a development area."
+            )
+        elif not strengths:
+            rule = (
+                "Any praise, even alongside valid advice. This is growth only. "
+                "A suggestion to develop a relevant skill with a benefit is enough."
+            )
+        else:
+            rule = (
+                "Missing supported praise, a relevant development topic or its benefit. "
+                "Naming a skill to strengthen is appropriate, not a technical solution."
+            )
         data = {
             "first_name": first_name,
             "position": position,
@@ -200,11 +216,17 @@ class OllamaProvider:
             "growth_areas": growth_areas,
             "feedback": paragraph,
         }
+        rubric = (PROMPTS / "evaluate.txt").read_text(encoding="utf-8")
         return self.generate(
-            instructions=(PROMPTS / "evaluate.txt").read_text(encoding="utf-8"),
+            instructions=rubric.format(evidence_rule=rule),
             prompt=json.dumps(data, ensure_ascii=False),
             schema=EmailEvaluation,
         )
+
+    @staticmethod
+    def _editable_feedback(draft: EmailDraft, growth_areas: list[str]) -> str:
+        paragraph = draft.email_body.replace("\r\n", "\n").split("\n\n")[3]
+        return paragraph if growth_areas else paragraph.removesuffix(ENCOURAGEMENT)
 
     def revise_email(
         self,
@@ -232,7 +254,7 @@ class OllamaProvider:
             "position": position,
             "strengths": strengths,
             "growth_areas": growth_areas,
-            "draft": draft.model_dump(),
+            "feedback": self._editable_feedback(draft, growth_areas),
             "revision_instructions": evaluation.revision_instructions,
         }
         return self._write_feedback(data)
