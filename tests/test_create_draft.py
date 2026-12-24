@@ -9,10 +9,46 @@ from candidate_feedback.demo import load_applications
 from candidate_feedback.drafting import compose_draft
 from candidate_feedback.drafts.local import LocalDraftStore
 from candidate_feedback.graph import FeedbackGraph
+from candidate_feedback.nodes import generate_email, sanitize_feedback, save_draft
 from candidate_feedback.providers.replay import ReplayProvider
+from candidate_feedback.state import FeedbackState, RunContext
 from candidate_feedback.trackers.memory import InMemoryTracker
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+
+
+def test_generation_and_saving_are_separate(tmp_path):
+    tracker = InMemoryTracker(load_applications(EXAMPLES / "applications.json"))
+    change = tracker.set_decision("A02", "Rejected")
+    state: FeedbackState = {"change": change.model_dump(), "outcome": "eligible"}
+    context = RunContext()
+    provider = ReplayProvider(EXAMPLES / "feedback.json")
+    state.update(sanitize_feedback(state, tracker, provider, context))
+    update = generate_email(state, tracker, provider, context)
+    assert update == {"reason": "Email generated"}
+    assert context.draft is not None
+    assert not list(tmp_path.iterdir())
+
+    # A future revision node can replace the generated draft before saving.
+    context.draft = compose_draft(
+        first_name="Mina", position="QA Engineer", strengths=[], growth_areas=[]
+    )
+    result = save_draft(state, tracker, LocalDraftStore(tmp_path), context)
+    path = tmp_path / "local-A02.eml"
+    message = BytesParser(policy=policy.default).parsebytes(path.read_bytes())
+    assert message.get_content().splitlines() == context.draft.email_body.splitlines()
+    assert result["receipt"]["draft_id"] == "local-A02"
+    assert tracker.get_application("A02").feedback_status == "Not started"
+
+
+def test_save_requires_a_draft_from_this_run(tmp_path):
+    tracker = InMemoryTracker(load_applications(EXAMPLES / "applications.json"))
+    change = tracker.set_decision("A02", "Rejected")
+    with pytest.raises(RuntimeError, match="No generated email"):
+        save_draft(
+            {"change": change.model_dump()}, tracker, LocalDraftStore(tmp_path), RunContext()
+        )
+    assert not list(tmp_path.iterdir())
 
 
 def test_only_the_receipt_returns_to_the_graph(tmp_path):

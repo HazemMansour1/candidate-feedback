@@ -44,6 +44,7 @@ def main() -> int:
     check = commands.add_parser("check", help="Verify the environment and SQLite recovery")
     check.add_argument("--ollama", action="store_true", help="Also test the local Ollama model")
     demo = commands.add_parser("demo", help="Run the LangGraph workflow on fictional applications")
+    demo.add_argument("--diagram", action="store_true", help="Render workflow.png via Mermaid.ink")
     demo.add_argument("--ollama", action="store_true", help="Use local Ollama for both model calls")
     commands.add_parser("sanitize-samples", help="Test local Ollama on fictional interview notes")
     commands.add_parser("benchmark", help="Score the local evaluator on fictional feedback")
@@ -98,6 +99,7 @@ def main() -> int:
                 Path("examples"),
                 settings.runtime_dir / ("graph-drafts" if args.ollama else "drafts"),
                 ollama=OllamaProvider(settings) if args.ollama else None,
+                diagram=args.diagram,
             )
             return 0
         else:

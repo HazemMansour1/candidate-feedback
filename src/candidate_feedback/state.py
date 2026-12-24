@@ -1,6 +1,17 @@
 """Shared state for a single application in LangGraph."""
 
+from dataclasses import dataclass
 from typing import Literal, NotRequired, TypedDict
+
+from candidate_feedback.schemas import Application, EmailDraft
+
+
+@dataclass(repr=False)
+class RunContext:
+    """Private data for one invocation, outside checkpointed graph state."""
+
+    application: Application | None = None
+    draft: EmailDraft | None = None
 
 
 class FeedbackState(TypedDict):

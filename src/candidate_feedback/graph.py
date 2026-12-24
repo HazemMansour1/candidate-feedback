@@ -7,13 +7,14 @@ from langsmith import tracing_context
 from candidate_feedback.drafts.local import LocalDraftStore
 from candidate_feedback.nodes import (
     check_application,
-    create_draft,
+    generate_email,
     sanitize_feedback,
+    save_draft,
     update_tracker,
 )
 from candidate_feedback.providers import FeedbackProvider
 from candidate_feedback.schemas import DecisionChange
-from candidate_feedback.state import FeedbackState
+from candidate_feedback.state import FeedbackState, RunContext
 from candidate_feedback.trackers.memory import InMemoryTracker
 
 
@@ -28,7 +29,7 @@ class FeedbackGraph:
         provider: FeedbackProvider | None = None,
         drafts: LocalDraftStore | None = None,
     ):
-        builder = StateGraph(FeedbackState)
+        builder = StateGraph(FeedbackState, context_schema=RunContext)
         builder.add_node("check_application", check_application)
         builder.add_edge(START, "check_application")
         if tracker is None and provider is None and drafts is None:
@@ -38,7 +39,8 @@ class FeedbackGraph:
             raise ValueError("Supply both a tracker and a feedback provider")
         else:
             builder.add_node(
-                "sanitize_feedback", lambda state: sanitize_feedback(state, tracker, provider)
+                "sanitize_feedback",
+                lambda state, runtime: sanitize_feedback(state, tracker, provider, runtime.context),
             )
             builder.add_conditional_edges(
                 "check_application",
@@ -49,19 +51,24 @@ class FeedbackGraph:
                 builder.add_edge("sanitize_feedback", END)
             else:
                 builder.add_node(
-                    "create_draft", lambda state: create_draft(state, tracker, provider, drafts)
+                    "generate_email",
+                    lambda state, runtime: generate_email(
+                        state, tracker, provider, runtime.context
+                    ),
                 )
-                builder.add_conditional_edges(
-                    "sanitize_feedback",
-                    lambda state: state["outcome"],
-                    {"eligible": "create_draft", "skip": END},
+                builder.add_node(
+                    "save_draft",
+                    lambda state, runtime: save_draft(state, tracker, drafts, runtime.context),
                 )
                 builder.add_node("update_tracker", lambda state: update_tracker(state, tracker))
-                builder.add_conditional_edges(
-                    "create_draft",
-                    lambda state: state["outcome"],
-                    {"eligible": "update_tracker", "skip": END},
-                )
+                for source, target in (
+                    ("sanitize_feedback", "generate_email"),
+                    ("generate_email", "save_draft"),
+                    ("save_draft", "update_tracker"),
+                ):
+                    builder.add_conditional_edges(
+                        source, lambda state: state["outcome"], {"eligible": target, "skip": END}
+                    )
                 builder.add_edge("update_tracker", END)
         self._graph = builder.compile(checkpointer=checkpointer)
 
@@ -69,7 +76,9 @@ class FeedbackGraph:
         change = DecisionChange.model_validate(event)
         with tracing_context(enabled=False):
             return self._graph.invoke(
-                {"change": change.model_dump()}, {"configurable": {"thread_id": thread_id}}
+                {"change": change.model_dump()},
+                {"configurable": {"thread_id": thread_id}},
+                context=RunContext(),
             )
 
     def snapshot(self, thread_id: str):

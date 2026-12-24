@@ -83,6 +83,7 @@ def preview_demo(
     *,
     ollama: OllamaProvider | None = None,
     reframe: bool = False,
+    diagram: bool = False,
 ) -> None:
     """Run the same workflow for both local Qwen and offline replay."""
     applications = load_applications(
@@ -95,6 +96,8 @@ def preview_demo(
     provider = ollama or ReplayProvider(examples / "feedback.json")
     drafts = LocalDraftStore(drafts_dir)
     graph = FeedbackGraph(tracker=tracker, provider=provider, drafts=drafts)
+    if diagram:
+        Path("workflow.png").write_bytes(graph._graph.get_graph().draw_mermaid_png())
     eligible = 0
     mode = ollama.model if ollama else "Offline demo"
     print(f"LangGraph | {mode} | Fictional applications and local drafts", flush=True)
