@@ -1,5 +1,6 @@
 """Workflow steps that read LangGraph state and return updates."""
 
+from candidate_feedback.drafting import compose_draft
 from candidate_feedback.drafts.local import LocalDraftStore
 from candidate_feedback.providers import FeedbackProvider
 from candidate_feedback.schemas import DecisionChange, DraftReceipt
@@ -27,6 +28,8 @@ def check_application(state: FeedbackState) -> dict[str, object]:
         update["receipt"] = {}
     if "revisions" in state:
         update["revisions"] = 0
+    if "used_fallback" in state:
+        update["used_fallback"] = False
     return update
 
 
@@ -89,7 +92,7 @@ def evaluate_email(
     if context.evaluation.approved:
         return {"outcome": "approved", "reason": "Email approved"}
     if state.get("revisions", 0) >= MAX_REVISIONS:
-        return {"outcome": "skip", "reason": "Revision limit reached without approval"}
+        return {"outcome": "fallback", "reason": "Revision limit reached without approval"}
     return {"outcome": "revise", "reason": "Email needs revision"}
 
 
@@ -118,6 +121,23 @@ def revise_email(
     }
 
 
+def neutral_fallback(state: FeedbackState, context: RunContext) -> dict[str, object]:
+    """Replace the rejected email with a fixed template after the last review."""
+    row = context.application
+    if (
+        row is None
+        or context.evaluation is None
+        or context.evaluation.approved
+        or state.get("revisions", 0) < MAX_REVISIONS
+    ):
+        raise RuntimeError("Fallback requires a rejected final revision")
+    context.draft = compose_draft(
+        first_name=row.first_name, position=row.position, strengths=[], growth_areas=[]
+    )
+    context.evaluation = None
+    return {"used_fallback": True, "reason": "Neutral draft prepared"}
+
+
 def save_draft(
     state: FeedbackState,
     tracker: InMemoryTracker,
@@ -127,8 +147,6 @@ def save_draft(
     """Recheck the application and save only the draft from this run."""
     if context.draft is None:
         raise RuntimeError("No generated email for this run")
-    if context.evaluation is None or not context.evaluation.approved:
-        raise RuntimeError("Cannot save an unapproved draft")
     change = DecisionChange.model_validate(state["change"])
     current = tracker.get_application(change.application_id)
     if (
@@ -137,8 +155,16 @@ def save_draft(
     ):
         return {"outcome": "skip", "reason": "Application changed before saving"}
 
+    fallback = state["outcome"] == "fallback" and state.get("used_fallback", False)
+    if not fallback and (context.evaluation is None or not context.evaluation.approved):
+        raise RuntimeError("Cannot save an unapproved draft")
+
     receipt = drafts.save(current.application_id, context.draft)
-    return {"outcome": "eligible", "receipt": receipt.model_dump(mode="json")}
+    return {
+        "outcome": "eligible",
+        "used_fallback": fallback,
+        "receipt": receipt.model_dump(mode="json"),
+    }
 
 
 def update_tracker(state: FeedbackState, tracker: InMemoryTracker) -> dict[str, object]:

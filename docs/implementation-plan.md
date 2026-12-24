@@ -4,19 +4,19 @@
 
 The recruiter selects **Rejected** in Google Sheets. The agent prepares a draft in the recruiter's Gmail account and adds a link to the same application. The recruiter opens the draft in Gmail, edits it if needed and decides whether to send. There is no send action in the agent.
 
-**Step 2.5.5** reviews every draft before saving. The application snapshot, draft and review instructions live in a fresh [RunContext](../src/candidate_feedback/state.py) for each invocation. Checkpoints retain the revision count but cannot restore the unsaved draft after a restart.
+**Step 2.5.6** adds a neutral fallback after two unsuccessful revisions. The application snapshot, draft and review instructions live in a fresh [RunContext](../src/candidate_feedback/state.py) for each invocation. Checkpoints retain the revision count but cannot restore the unsaved draft after a restart.
 
 ```mermaid
 flowchart TD
     check_application --> sanitize_feedback --> generate_email --> evaluate_email
     evaluate_email -->|approved| save_draft --> update_tracker
     evaluate_email -->|revise| revise_email --> evaluate_email
-    evaluate_email -->|limit reached| stop[Stop without saving]
+    evaluate_email -->|fallback| neutral_fallback --> save_draft
 ```
 
-The graph allows two revisions and reviews each new version. A third rejection leaves the tracker unchanged. Every approved draft still needs HR review. The same configured Ollama model handles all AI calls. Offline replay compares the draft with the prepared example and can restore that example.
+The graph reviews the original and allows two revisions. If the second revision also fails review, the fallback node builds a fresh template using only the first name and role. The save node rechecks the application before writing either version. No additional model call is needed for fallback. A changed application or model error still prevents saving. Every draft needs HR review. Offline replay compares the draft with the prepared example and can restore that example.
 
-To refresh the five-node snapshot in `workflow.png`, use `uv run --no-sync candidate-feedback demo --diagram`. This sends the graph definition to Mermaid.ink before running the demo. The default demo stays offline.
+To refresh the [workflow diagram](../workflow.png), use `uv run --no-sync candidate-feedback demo --diagram`. This sends the graph definition to Mermaid.ink before running the demo. The default demo stays offline.
 
 ## Step 2.5.3a — Benchmark the evaluator
 
@@ -157,12 +157,13 @@ uv run --no-sync candidate-feedback demo --ollama
 | `generate_email` | Compose an email in memory using the first name, role and two feedback lists. Use a neutral template if both lists are empty. |
 | `evaluate_email` | Check the draft against the sanitized evidence. Validate neutral drafts locally. Route to saving, revision or a stop. |
 | `revise_email` | Replace the draft in memory, clear the old verdict and return to evaluation. |
+| `neutral_fallback` | Discard rejected wording after two revisions and prepare a neutral draft locally. |
 | `save_draft` | Recheck the full application against the snapshot taken during sanitization. Save the current email locally and return the receipt. |
 | `update_tracker` | Validate the receipt and set the same application's `feedback_status` to `Draft created` and `existing_draft_ref` to the draft ID. |
 
 For example, A03 now shows `Draft created` and `local-A03`. Repeating the event in this tracker skips generation. Skipped applications and failed saves leave the row untouched. If the application changes during the save, the draft remains on disk and the workflow reports the conflict. The in-memory updates reset when the demo exits. The example JSON stays unchanged.
 
-Up to five unsent files appear in `runs/graph-drafts/`. Three rows are ineligible and the reviewer may reject additional drafts. Use a fresh `FEEDBACK_RUNTIME_DIR` to preserve earlier outputs. Each run starts with the original fictional tracker. A decision reversal stops processing. SQLite checkpoints may contain job-related excerpts, so treat them as private. The full notes field, removed remarks, recipient address, review comments and composed email stay out of state.
+Expect five unsent files in `runs/graph-drafts/` and three ineligible rows. The demo distinguishes a neutral fallback after revisions from a neutral template for missing feedback. Use a fresh `FEEDBACK_RUNTIME_DIR` to preserve earlier outputs. Each run starts with the original fictional tracker. A decision reversal stops processing. SQLite checkpoints may contain job-related excerpts, so treat them as private. The full notes field, removed remarks, recipient address, review comments and composed email stay out of state.
 
 The [offline demo](#try-the-fictional-tracker) uses the same graph with hand-written feedback. The sample commands below let you inspect individual parts of the workflow.
 

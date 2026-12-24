@@ -9,6 +9,7 @@ from candidate_feedback.nodes import (
     check_application,
     evaluate_email,
     generate_email,
+    neutral_fallback,
     revise_email,
     sanitize_feedback,
     save_draft,
@@ -68,16 +69,26 @@ class FeedbackGraph:
                     "revise_email",
                     lambda state, runtime: revise_email(state, tracker, provider, runtime.context),
                 )
-                builder.add_conditional_edges(
-                    "evaluate_email",
-                    lambda state: state["outcome"],
-                    {"approved": "save_draft", "revise": "revise_email", "skip": END},
+                builder.add_node(
+                    "neutral_fallback",
+                    lambda state, runtime: neutral_fallback(state, runtime.context),
                 )
                 builder.add_node(
                     "save_draft",
                     lambda state, runtime: save_draft(state, tracker, drafts, runtime.context),
                 )
                 builder.add_node("update_tracker", lambda state: update_tracker(state, tracker))
+                builder.add_conditional_edges(
+                    "evaluate_email",
+                    lambda state: state["outcome"],
+                    {
+                        "approved": "save_draft",
+                        "revise": "revise_email",
+                        "fallback": "neutral_fallback",
+                        "skip": END,
+                    },
+                )
+                builder.add_edge("neutral_fallback", "save_draft")
                 for source, target in (
                     ("sanitize_feedback", "generate_email"),
                     ("generate_email", "evaluate_email"),
