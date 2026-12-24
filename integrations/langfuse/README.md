@@ -16,8 +16,58 @@ To display your generated password in a private terminal, run
 uv run --no-sync python integrations/langfuse/local.py password
 ```
 
-Select **Candidate Feedback**. Step 3.1 sets up an empty project.
-The agent does not export traces yet. Use only fictional data for experiments.
+## Trace the fictional demo
+
+Install the optional SDK once. Use a new draft directory to avoid conflicts
+with previous runs. The following commands are for PowerShell.
+
+```powershell
+uv sync --extra integrations --extra observability
+$env:FEEDBACK_RUNTIME_DIR = "runs/trace-$([guid]::NewGuid())"
+uv run --no-sync candidate-feedback demo --langfuse
+```
+
+Open **Candidate Feedback** and look for `candidate-feedback` traces.
+Allow a few seconds for ingestion. Each of the eight rows has its own timeline.
+Three stop at `check_application`. Five reach `update_tracker`. Look at the
+root metadata for the outcome and revision count of saved drafts.
+The neutral template means there was no usable feedback. The neutral fallback
+means the last revision still failed review.
+
+Add `--ollama` for a live model run in another fresh directory. Both modes
+record node timing and routing without exporting graph state, names, IDs,
+notes, email text or exception messages. Use fictional data only. Without
+`--langfuse`, the demo needs neither the SDK nor the dashboard.
+
+## Inspect fictional notes and drafts
+
+For the supplied examples only, opt in to storing content in the local project.
+With Ollama running and Qwen3 8B installed, run
+
+```powershell
+$env:FEEDBACK_RUNTIME_DIR = "runs/content-$([guid]::NewGuid())"
+$env:FEEDBACK_OLLAMA_MODEL = "qwen3:8b"
+uv run --no-sync candidate-feedback demo --ollama --langfuse --trace-content
+```
+
+Open a `candidate-feedback-demo` trace. The root pairs the original notes
+with the final saved email. Skipped rows have no content.
+
+| Step | What to inspect |
+| --- | --- |
+| `sanitize_feedback` | Original notes, retained observations and removed remarks |
+| `generate_email` | Writer's feedback lists and first draft |
+| `evaluate_email` | Reviewed email, decision and requested edits |
+| `revise_email` | Previous draft, instructions and revised email |
+| `neutral_fallback` | Replacement after two failed revisions |
+| `save_draft` | Final email |
+
+Detailed traces persist in Docker volumes. The demo checks the source,
+tracker and example email domain, and masks the candidate's first name,
+application ID and email addresses. These checks cannot anonymize arbitrary
+free text. Never put real candidate data in the example files.
+
+## Stop Langfuse
 
 Stop the services when finished. This keeps the data in Docker volumes.
 

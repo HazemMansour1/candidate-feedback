@@ -10,6 +10,7 @@ from candidate_feedback.graph import FeedbackGraph
 from candidate_feedback.providers.ollama import OllamaProvider
 from candidate_feedback.providers.replay import ReplayProvider
 from candidate_feedback.schemas import Application, EmailDraft
+from candidate_feedback.tracing import WorkflowTrace
 from candidate_feedback.trackers.memory import InMemoryTracker
 
 # These are the five edits HR makes in the example, independent of the model outputs.
@@ -84,12 +85,23 @@ def preview_demo(
     ollama: OllamaProvider | None = None,
     reframe: bool = False,
     diagram: bool = False,
+    langfuse=None,
+    trace_content: bool = False,
 ) -> None:
     """Run the same workflow for both local Qwen and offline replay."""
     applications = load_applications(
         examples / ("reframing.json" if reframe else "applications.json")
     )
     reject_ids = set(applications) if reframe else REJECT_IDS
+    if trace_content:
+        if not langfuse or any(
+            row.source != "demo"
+            or row.tracker_id != "fictional-applications"
+            or not row.email.endswith("@example.com")
+            for row in applications.values()
+        ):
+            raise ValueError("Content tracing requires Langfuse and fictional demo rows.")
+        print("Detailed tracing enabled. Fictional notes and drafts persist in local Langfuse.")
     if not reject_ids.issubset(applications):
         raise ValueError("The demo edits do not match the example applications")
     tracker = InMemoryTracker(applications)
@@ -107,7 +119,8 @@ def preview_demo(
         else:
             row = tracker.get_application(app_id)
             change = row.to_decision_change(row.decision)
-        state = graph.run(change.model_dump(), thread_id=f"demo:{app_id}")
+        observer = WorkflowTrace(langfuse, trace_content=trace_content) if langfuse else None
+        state = graph.run(change.model_dump(), thread_id=f"demo:{app_id}", observer=observer)
         if state["outcome"] == "skip":
             print(
                 f"{app_id}  SKIP      {change.decision} / {change.feedback_status} "

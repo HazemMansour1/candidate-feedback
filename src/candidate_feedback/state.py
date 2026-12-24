@@ -13,6 +13,7 @@ class RunContext:
     application: Application | None = None
     draft: EmailDraft | None = None
     evaluation: EmailEvaluation | None = None
+    flagged_notes: list[str] | None = None  # Only collected for detailed demo traces.
 
 
 class FeedbackState(TypedDict):

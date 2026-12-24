@@ -18,6 +18,7 @@ from candidate_feedback.nodes import (
 from candidate_feedback.providers import FeedbackProvider
 from candidate_feedback.schemas import DecisionChange
 from candidate_feedback.state import FeedbackState, RunContext
+from candidate_feedback.tracing import WorkflowTrace
 from candidate_feedback.trackers.memory import InMemoryTracker
 
 
@@ -104,13 +105,26 @@ class FeedbackGraph:
                 builder.add_edge("update_tracker", END)
         self._graph = builder.compile(checkpointer=checkpointer)
 
-    def run(self, event: dict[str, object], *, thread_id: str) -> FeedbackState:
+    def run(
+        self,
+        event: dict[str, object],
+        *,
+        thread_id: str,
+        observer: WorkflowTrace | None = None,
+    ) -> FeedbackState:
         change = DecisionChange.model_validate(event)
+        context = RunContext()
+        if observer and observer.trace_content:
+            observer.context = context
+            context.flagged_notes = []
         with tracing_context(enabled=False):
             return self._graph.invoke(
                 {"change": change.model_dump()},
-                {"configurable": {"thread_id": thread_id}},
-                context=RunContext(),
+                {
+                    "configurable": {"thread_id": thread_id},
+                    "callbacks": [observer] if observer else [],
+                },
+                context=context,
             )
 
     def snapshot(self, thread_id: str):

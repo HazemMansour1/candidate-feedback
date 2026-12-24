@@ -51,6 +51,8 @@ def sanitize_feedback(
     )
     if tracker.get_application(change.application_id) != row:
         return {"outcome": "skip", "reason": "Application changed during sanitization"}
+    if context.flagged_notes is not None:
+        context.flagged_notes.extend(feedback.flagged_notes_removed)
     return {"feedback": feedback.email_input()}
 
 

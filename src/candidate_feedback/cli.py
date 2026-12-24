@@ -15,6 +15,7 @@ from candidate_feedback.graph import FeedbackGraph
 from candidate_feedback.providers.ollama import OllamaProvider
 from candidate_feedback.schemas import DecisionChange
 from candidate_feedback.settings import Settings
+from candidate_feedback.tracing import local_tracing
 
 
 def check_environment(settings: Settings) -> None:
@@ -45,6 +46,10 @@ def main() -> int:
     check.add_argument("--ollama", action="store_true", help="Also test the local Ollama model")
     demo = commands.add_parser("demo", help="Run the LangGraph workflow on fictional applications")
     demo.add_argument("--diagram", action="store_true", help="Render workflow.png via Mermaid.ink")
+    demo.add_argument("--langfuse", action="store_true", help="Trace workflow steps locally")
+    demo.add_argument(
+        "--trace-content", action="store_true", help="Store fictional notes and drafts in Langfuse"
+    )
     demo.add_argument("--ollama", action="store_true", help="Use local Ollama for the workflow")
     commands.add_parser("sanitize-samples", help="Test local Ollama on fictional interview notes")
     commands.add_parser("benchmark", help="Score the local evaluator on fictional feedback")
@@ -57,6 +62,8 @@ def main() -> int:
     preview = commands.add_parser("preview", help="Check one synthetic decision change")
     preview.add_argument("event", type=Path, help="Path to a JSON event in examples/")
     args = parser.parse_args()
+    if args.command == "demo" and args.trace_content and not args.langfuse:
+        parser.error("--trace-content requires --langfuse")
 
     try:
         if args.command == "check":
@@ -95,12 +102,15 @@ def main() -> int:
             return 0
         elif args.command == "demo":
             settings = Settings()
-            preview_demo(
-                Path("examples"),
-                settings.runtime_dir / ("graph-drafts" if args.ollama else "drafts"),
-                ollama=OllamaProvider(settings) if args.ollama else None,
-                diagram=args.diagram,
-            )
+            with local_tracing(args.langfuse) as client:
+                preview_demo(
+                    Path("examples"),
+                    settings.runtime_dir / ("graph-drafts" if args.ollama else "drafts"),
+                    ollama=OllamaProvider(settings) if args.ollama else None,
+                    diagram=args.diagram,
+                    langfuse=client,
+                    trace_content=args.trace_content,
+                )
             return 0
         else:
             event = DecisionChange.model_validate_json(args.event.read_bytes())
