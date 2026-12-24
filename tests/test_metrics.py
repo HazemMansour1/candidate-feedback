@@ -3,9 +3,25 @@ from pathlib import Path
 import pytest
 
 from candidate_feedback.demo import preview_demo
-from candidate_feedback.metrics import WorkflowMetrics
+from candidate_feedback.metrics import WorkflowMetrics, application_scores
 from candidate_feedback.providers.ollama import OllamaProvider
 from candidate_feedback.settings import Settings
+
+
+def test_scores_only_apply_to_relevant_cases():
+    assert application_scores({"outcome": "skip"}) == {}
+    assert application_scores({"outcome": "eligible", "feedback": {"strengths": []}}) == {
+        "workflow_completed": 1
+    }
+    assert application_scores(
+        {"outcome": "eligible", "feedback": {"strengths": ["private"]}, "revisions": 1}
+    ) == {
+        "workflow_completed": 1,
+        "first_pass_approved": 0,
+        "revision_count": 1,
+        "revision_success": 1,
+        "neutral_fallback": 0,
+    }
 
 
 def test_rates_count_applications_not_individual_revisions():

@@ -121,7 +121,9 @@ def preview_demo(
         else:
             row = tracker.get_application(app_id)
             change = row.to_decision_change(row.decision)
-        observer = WorkflowTrace(langfuse, trace_content=trace_content) if langfuse else None
+        observer = (
+            WorkflowTrace(langfuse, trace_content=trace_content, mode=mode) if langfuse else None
+        )
         if ollama:
             ollama.metrics = metrics
         start = perf_counter()

@@ -39,6 +39,26 @@ record node timing and routing without exporting graph state, names, IDs,
 notes, email text or exception messages. Use fictional data only. Without
 `--langfuse`, the demo needs neither the SDK nor the dashboard.
 
+## Compare performance
+
+With `--langfuse`, each eligible application gets scores on its root trace.
+Open [Scores](http://localhost:3000/project/candidate-feedback/scores) to
+inspect individual values or [Score Analytics](http://localhost:3000/project/candidate-feedback/scores/analytics)
+to compare them. Select the run's time window to avoid mixing runs. Score
+metadata includes the model name or `Offline demo`. Content tracing is optional.
+
+| Score | What to measure |
+| --- | --- |
+| `workflow_completed` | Share of eligible workflows that saved a draft and updated the tracker |
+| `first_pass_approved` | Share of completed personalization attempts approved without revision |
+| `revision_count` | Mean number of edits per completed personalization attempt |
+| `revision_success` | Share of revised applications approved within two edits |
+| `neutral_fallback` | Share of completed personalization attempts that exhausted the edits |
+
+Skipped rows have no scores. Neutral templates and failures only count toward
+completion. Approval measures the evaluator's verdict, not independent review
+of the email. Older traces are unchanged.
+
 ## Inspect fictional notes and drafts
 
 For the supplied examples only, opt in to storing content in the local project.

@@ -101,6 +101,13 @@ def test_demo_traces_only_workflow_steps_and_outcomes(tmp_path):
     assert client.start_observation.call_args_list == [call(name="candidate-feedback")] * 8
     root = client.start_observation.return_value
     assert root.end.call_count == 8
+    scores = [item.kwargs for item in root.score_trace.call_args_list]
+    assert len(scores) == 14  # Five completions plus three scores for each personalized draft.
+    assert sum(s["name"] == "workflow_completed" for s in scores) == 5
+    assert all(s["metadata"] == {"mode": "Offline demo"} for s in scores)
+    assert all(s["name"] != "revision_success" for s in scores)
+    assert all(s["value"] == 1 for s in scores if s["name"] == "first_pass_approved")
+    root.start_observation.return_value.score_trace.assert_not_called()
     assert root.update.call_args_list.count(call(metadata={"outcome": "skip"})) == 3
     for outcome, count in [("draft_saved", 3), ("neutral_template", 2)]:
         assert (
@@ -128,11 +135,22 @@ def test_review_loop_and_failure_never_export_private_text(tmp_path):
     assert root.start_observation.call_args_list.count(call(name="evaluate_email")) == 3
     assert root.start_observation.call_args_list.count(call(name="revise_email")) == 2
     root.update.assert_called_once_with(metadata={"outcome": "neutral_fallback", "revisions": 2})
+    assert {c.kwargs["name"]: c.kwargs["value"] for c in root.score_trace.call_args_list} == {
+        "workflow_completed": 1,
+        "first_pass_approved": 0,
+        "revision_count": 2,
+        "revision_success": 0,
+        "neutral_fallback": 1,
+    }
+    root.score_trace.reset_mock()
 
     provider.sanitize.side_effect = RuntimeError("private error")
     event = tracker.set_decision("A03", "Rejected")
     with pytest.raises(RuntimeError, match="private error"):
         graph.run(event.model_dump(), thread_id="private", observer=WorkflowTrace(client))
     root.update.assert_called_with(level="ERROR")
+    root.score_trace.assert_called_once_with(
+        name="workflow_completed", value=0, data_type="BOOLEAN", metadata=None
+    )
     root.start_observation.return_value.update.assert_called_with(level="ERROR")
     assert "private" not in repr(client.mock_calls)

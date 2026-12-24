@@ -8,6 +8,7 @@ from pathlib import Path
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.runnables.config import ensure_config
 
+from candidate_feedback.metrics import application_scores
 from candidate_feedback.state import RunContext
 
 
@@ -48,8 +49,9 @@ def local_tracing(enabled: bool):
 class WorkflowTrace(BaseCallbackHandler):
     """One graph invocation. Only direct node calls belong in the timeline."""
 
-    def __init__(self, client, *, trace_content=False):
+    def __init__(self, client, *, trace_content=False, mode=None):
         self.client = client
+        self.mode = mode
         self.trace_content = trace_content
         self.context: RunContext | None = None
         self.spans = {}
@@ -137,6 +139,15 @@ class WorkflowTrace(BaseCallbackHandler):
         elif name == "candidate-feedback-demo" and data.get("receipt"):
             span.update(input=self._redact(notes), output=self._redact(ctx.draft.email_content()))
 
+    def _score(self, span, scores):
+        for name, value in scores.items():
+            span.score_trace(
+                name=name,
+                value=value,
+                data_type="NUMERIC" if name == "revision_count" else "BOOLEAN",
+                metadata={"mode": self.mode} if self.mode else None,
+            )
+
     def on_chain_end(self, outputs, *, run_id, **kwargs):
         name, span = self.spans.pop(run_id, (None, None))
         if span is None:
@@ -147,6 +158,7 @@ class WorkflowTrace(BaseCallbackHandler):
             self.context = None
         outcome = data.get("outcome")
         if run_id == self.root_id and data.get("receipt"):
+            scores = application_scores(data)
             if data.get("used_fallback"):
                 outcome = "neutral_fallback"
             elif any(data["feedback"].values()):
@@ -154,6 +166,7 @@ class WorkflowTrace(BaseCallbackHandler):
             else:
                 outcome = "neutral_template"
             span.update(metadata={"outcome": outcome, "revisions": data.get("revisions", 0)})
+            self._score(span, scores)
         elif outcome in ("skip", "approved", "revise", "fallback"):
             span.update(metadata={"outcome": outcome})
         span.end()
@@ -164,6 +177,8 @@ class WorkflowTrace(BaseCallbackHandler):
         _, span = self.spans.pop(run_id, (None, None))
         if span is not None:
             span.update(level="ERROR")
+            if run_id == self.root_id:
+                self._score(span, {"workflow_completed": 0})
             span.end()
 
 

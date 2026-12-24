@@ -9,6 +9,22 @@ def rate(count: int, total: int) -> str:
     return f"{count}/{total} ({count / total:.1%})" if total else "N/A"
 
 
+def application_scores(state: FeedbackState) -> dict[str, int]:
+    """Only include applicable scores so their means match the terminal report."""
+    if state["outcome"] == "skip":
+        return {}
+    scores = {"workflow_completed": 1}
+    if any(state["feedback"].values()):
+        edits = state.get("revisions", 0)
+        fallback = state.get("used_fallback", False)
+        scores["first_pass_approved"] = int(edits == 0)
+        scores["revision_count"] = edits
+        scores["neutral_fallback"] = int(fallback)
+        if edits:
+            scores["revision_success"] = int(not fallback)
+    return scores
+
+
 @dataclass
 class WorkflowMetrics:
     received: int
@@ -26,18 +42,18 @@ class WorkflowMetrics:
     output_tokens: int = 0
 
     def record(self, state: FeedbackState, elapsed: float) -> None:
-        if state["outcome"] == "skip":
+        scores = application_scores(state)
+        if not scores:
             self.skipped += 1
             return
         self.completed += 1
         self.seconds += elapsed
-        if not any(state["feedback"].values()):
+        if "revision_count" not in scores:
             self.templates += 1
             return
-        edits = state.get("revisions", 0)
-        self.revisions += edits
-        self.revised += int(edits > 0)
-        self.fallbacks += int(state.get("used_fallback", False))
+        self.revisions += scores["revision_count"]
+        self.revised += 1 - scores["first_pass_approved"]
+        self.fallbacks += scores["neutral_fallback"]
 
     def record_tokens(self, prompt: int | None, response: int | None) -> None:
         if isinstance(prompt, int) and isinstance(response, int):
