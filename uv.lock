@@ -85,6 +85,7 @@ name = "candidate-feedback"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "langchain-core" },
     { name = "langgraph" },
     { name = "langgraph-checkpoint-sqlite" },
     { name = "langsmith" },
@@ -120,6 +121,7 @@ requires-dist = [
     { name = "google-auth-oauthlib", marker = "extra == 'integrations'", specifier = ">=1.2,<2" },
     { name = "httpx", marker = "extra == 'integrations'", specifier = ">=0.28,<1" },
     { name = "keyring", marker = "extra == 'integrations'", specifier = ">=25,<27" },
+    { name = "langchain-core", specifier = ">=1,<2" },
     { name = "langfuse", marker = "extra == 'observability'", specifier = ">=4,<5" },
     { name = "langgraph", specifier = ">=1.0,<2" },
     { name = "langgraph-checkpoint-sqlite", specifier = ">=3,<5" },

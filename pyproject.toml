@@ -16,6 +16,7 @@ dependencies = [
     "langsmith>=0.4,<1",
     "pydantic[email]>=2.10,<3",
     "pydantic-settings>=2.7,<3",
+    "langchain-core>=1,<2",
 ]
 
 [project.optional-dependencies]
