@@ -74,6 +74,9 @@ def test_save_approved_revision_or_neutral_fallback(tmp_path, reviews):
         neutral = compose_draft(
             first_name="Mina", position="QA Engineer", strengths=[], growth_areas=[]
         )
+        assert "Hello Mina," in neutral.email_body
+        assert "We're sorry we couldn't give you better news." in neutral.email_body
+        assert "Private reviewer comment" not in neutral.email_body
         drafts.save.assert_called_once_with("A02", neutral)
 
 

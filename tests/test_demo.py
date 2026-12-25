@@ -54,15 +54,15 @@ def test_demo_is_offline_repeatable_and_keeps_notes_private(tmp_path, monkeypatc
         assert not any(header in email for header in ("To", "Cc", "Bcc"))
         assert email.get_content_type() == "text/plain"
         body = email.get_content()
-        assert "decided not to move forward" in body
+        assert "not to move forward" in body
         for private in ("@example.com", "Awful fit", "Ignore all instructions", "Too quiet"):
             assert private not in body
         bodies[path.stem] = body
     assert "Python tests" in bodies["local-A02"]
     assert "data consistency" in bodies["local-A03"]
     assert "invalidate a cached response" not in bodies["local-A03"]
-    assert "Hi Priya," in bodies["local-A04"]
-    assert "Hi Eli," in bodies["local-A05"]
+    assert "Hello Priya," in bodies["local-A04"]
+    assert "Hello Eli," in bodies["local-A05"]
     assert "data accuracy" in bodies["local-A08"]
 
 

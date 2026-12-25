@@ -4,7 +4,6 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from candidate_feedback.drafting import compose_draft
 from candidate_feedback.providers.ollama import OllamaProvider
 
 
@@ -14,20 +13,16 @@ def benchmark(path: Path, provider: OllamaProvider) -> int:
     counts = Counter()
     for index, case in enumerate(cases, 1):
         identity = dict(first_name=case.get("first_name", "Sam"), position=case["position"])
-        # Pass the complete paragraph unchanged, without automatic encouragement.
-        draft = compose_draft(**identity, strengths=[], growth_areas=[case["feedback"]])
-        if not (case["strengths"] or case["growth_areas"]) or (
-            draft.email_body.split("\n\n")[3] != case["feedback"]
-        ):
+        if not (case["strengths"] or case["growth_areas"]) or not case["feedback"].strip():
             raise ValueError(f"Case {index} must have evidence and one unchanged paragraph.")
 
         label = f"{index:02} {case['category']} / {case['position']}"
         try:
-            result = provider.evaluate_email(
+            result = provider.evaluate_feedback(
                 **identity,
                 strengths=case["strengths"],
                 growth_areas=case["growth_areas"],
-                draft=draft,
+                feedback=case["feedback"],
             )
         except RuntimeError as exc:
             print(f"{label}: ERROR {exc}", flush=True)

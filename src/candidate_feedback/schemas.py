@@ -117,6 +117,15 @@ class SanitizedFeedback(_Schema):
         return {"strengths": self.safe_strengths, "growth_areas": self.safe_growth_areas}
 
 
+class GeneratedEmail(_Schema):
+    """Model-written interview follow-up, without the greeting or signature."""
+
+    subject: str = Field(min_length=1, max_length=150)
+    body: list[Annotated[str, Field(min_length=1, max_length=900)]] = Field(
+        min_length=3, max_length=4
+    )
+
+
 class EmailDraft(_Schema):
     """The writer supplies only the subject and body. The tracker owns the recipient."""
 

@@ -1,0 +1,10 @@
+{
+  "subject": "Update on your Frontend Engineer interview",
+  "body": [
+    "It was great talking through your design for the checkout page. We especially appreciated the way you explained the trade-off between a faster checkout and giving customers time to review their order.",
+    "We're sorry we don't have better news. We won't be moving forward with your application for this Frontend Engineer opening.",
+    "We know how much time goes into preparing for an interview. Thank you for sharing your work with us, and all the best with your next step."
+  ]
+}
+
+For this application: Strength only. In one or two sentences let the candidate know what you appreciated about their work and their explanation. Stop there. No additional inference about skills, no advice or criticism. Acknowledge the time invested and keep it brief.

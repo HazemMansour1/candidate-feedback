@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import json
 import sys
 from importlib.metadata import version
 from pathlib import Path
@@ -70,6 +71,10 @@ def main() -> int:
     batch.add_argument("--langfuse", action="store_true", help="Trace live workflow metrics")
     commands.add_parser("evaluate-samples", help="Review fixed fictional drafts with Ollama")
     commands.add_parser("revise-samples", help="Revise rejected examples once and review again")
+    writer = commands.add_parser(
+        "preview-emails", help="Print four full emails without evaluation or delivery"
+    )
+    writer.add_argument("--model", default="qwen3:8b", help="Local Ollama model")
     compose = commands.add_parser("compose-samples", help="Write local sample drafts with Ollama")
     compose.add_argument(
         "--reframe", action="store_true", help="Try personal comments and blunt task feedback"
@@ -140,6 +145,13 @@ def main() -> int:
                 OllamaProvider(Settings()),
                 revise=args.command == "revise-samples",
             )
+            return 0
+        elif args.command == "preview-emails":
+            provider = OllamaProvider(Settings(ollama_model=args.model))
+            samples = Path("examples/full_emails.json")
+            for case in json.loads(samples.read_text(encoding="utf-8")):
+                draft = provider.generate_full_email(**case)
+                print(f"Subject: {draft.email_subject}\n\n{draft.email_body}\n", flush=True)
             return 0
         elif args.command == "compose-samples":
             settings = Settings()

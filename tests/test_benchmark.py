@@ -42,7 +42,7 @@ def test_benchmark_sends_only_evidence_and_draft(monkeypatch, capsys):
 def test_benchmark_excludes_errors_from_decisions(capsys):
     provider = Mock()
     revise = EmailEvaluation(approved=False, revision_instructions=["Review wording."])
-    provider.evaluate_email.side_effect = [RuntimeError("timeout")] + [revise] * 29
+    provider.evaluate_feedback.side_effect = [RuntimeError("timeout")] + [revise] * 29
     assert benchmark(CASES, provider) == 1
     output = capsys.readouterr().out
     assert "Correct: 24/29 completed. Errors: 1" in output
@@ -53,17 +53,17 @@ def test_benchmark_excludes_errors_from_decisions(capsys):
 def test_extra_suites_keep_labels_and_ids_out_of_requests():
     for name, count in [("replay", 12), ("holdout", 24)]:
         provider = Mock()
-        provider.evaluate_email.return_value = EmailEvaluation(
+        provider.evaluate_feedback.return_value = EmailEvaluation(
             approved=True, revision_instructions=[]
         )
         path = CASES.with_name(f"{name}.json")
         assert benchmark(path, provider) == 0
-        assert provider.evaluate_email.call_count == count
-        for call in provider.evaluate_email.call_args_list:
+        assert provider.evaluate_feedback.call_count == count
+        for call in provider.evaluate_feedback.call_args_list:
             assert set(call.kwargs) == {
                 "first_name",
                 "position",
                 "strengths",
                 "growth_areas",
-                "draft",
+                "feedback",
             }

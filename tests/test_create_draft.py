@@ -69,13 +69,13 @@ def test_only_the_receipt_returns_to_the_graph(tmp_path):
         assert tracker.get_application("A03").feedback_status == "Not started"
         path = tmp_path / "drafts" / "local-A08.eml"
         message = BytesParser(policy=policy.default).parsebytes(path.read_bytes())
-        assert message["Subject"] == "An update on your Data Analyst application"
+        assert message["Subject"] == "Update on your Data Analyst interview"
         assert "Hi Omar," in message.get_content()
         for checkpoint in saver.list(None):
             for private in (
                 "Hi Omar",
                 "omar@example.com",
-                "An update on your Data Analyst application",
+                "Update on your Data Analyst interview",
                 "Too quiet",
             ):
                 assert private not in repr(checkpoint)
@@ -153,7 +153,7 @@ def test_invalid_feedback_uses_the_neutral_template():
     neutral = compose_draft(**fields, strengths=[])
     unsafe = compose_draft(**fields, strengths=["See https://example.com"])
     assert unsafe == neutral
-    assert "Hi Sam," in neutral.email_body
+    assert "Hello Sam," in neutral.email_body
     assert "Analyst" in neutral.email_body
 
 

@@ -6,9 +6,20 @@ from typing import TypeVar
 
 from pydantic import BaseModel, Field, StrictInt
 
-from candidate_feedback.drafting import DECISION, ENCOURAGEMENT, compose_draft
+from candidate_feedback.drafting import (
+    DECISION,
+    compose_draft,
+    editable_feedback,
+    fallback_email,
+    format_email,
+)
 from candidate_feedback.metrics import WorkflowMetrics
-from candidate_feedback.schemas import EmailDraft, EmailEvaluation, SanitizedFeedback
+from candidate_feedback.schemas import (
+    EmailDraft,
+    EmailEvaluation,
+    GeneratedEmail,
+    SanitizedFeedback,
+)
 from candidate_feedback.settings import Settings
 from candidate_feedback.tracing import traced_chat
 
@@ -121,10 +132,32 @@ class OllamaProvider:
                 return feedback
         raise RuntimeError("Ollama returned wording absent from the interview notes.")
 
+    def generate_full_email(
+        self, *, first_name: str, position: str, strengths: list[str], growth_areas: list[str]
+    ) -> EmailDraft:
+        """Write a complete interview follow-up from sanitized evidence only."""
+        if strengths:
+            scenario = "both" if growth_areas else "strength"
+        elif growth_areas:
+            scenario = "growth"
+        else:
+            return fallback_email(first_name, position)
+        folder = PROMPTS / "full_email"
+        instructions = (folder / "writer.txt").read_text(encoding="utf-8")
+        example = (folder / f"{scenario}.txt").read_text(encoding="utf-8")
+        evidence = {"position": position, "strengths": strengths, "growth_areas": growth_areas}
+        email = self.generate(
+            instructions=instructions + "\n" + example,
+            prompt=json.dumps(evidence, ensure_ascii=False),
+            schema=GeneratedEmail,
+            temperature=self.settings.generate_temperature,
+        )
+        return format_email(first_name, email)
+
     def generate_email(
         self, *, first_name: str, position: str, strengths: list[str], growth_areas: list[str]
     ) -> EmailDraft:
-        """Ask Qwen for the personalized paragraph, then apply the shared layout."""
+        """Ask Qwen for the personalized passages, then apply the shared layout."""
         if not strengths and not growth_areas:
             return compose_draft(
                 first_name=first_name, position=position, strengths=[], growth_areas=[]
@@ -171,25 +204,6 @@ class OllamaProvider:
             growth_areas=[guidance] if guidance else [],
         )
 
-    @staticmethod
-    def _layout_issue(draft: EmailDraft, first_name: str, position: str) -> str | None:
-        neutral = compose_draft(
-            first_name=first_name, position=position, strengths=[], growth_areas=[]
-        )
-        greeting, opening, decision, closing, signature = neutral.email_body.split("\n\n")
-        parts = draft.email_body.replace("\r\n", "\n").split("\n\n")
-        if draft.email_subject != neutral.email_subject or parts[:3] != [
-            greeting,
-            opening,
-            decision,
-        ]:
-            return "Use the standard opening followed immediately by the decision."
-        if parts[-2:] != [closing, signature]:
-            return "Restore the standard closing and signature."
-        if len(parts) != 6 or not parts[3].strip() or "\n" in parts[3]:
-            return "Group the personalized feedback in one paragraph after the decision."
-        return None
-
     def evaluate_email(
         self,
         *,
@@ -210,29 +224,45 @@ class OllamaProvider:
                     revision_instructions=["Restore the neutral email without extra claims."],
                 )
             return EmailEvaluation(approved=True, revision_instructions=[])
-        issue = self._layout_issue(draft, first_name, position)
-        if issue:
-            return EmailEvaluation(approved=False, revision_instructions=[issue])
-        paragraph = self._editable_feedback(draft, growth_areas)
+        paragraph = editable_feedback(
+            draft, first_name, position, bool(strengths), bool(growth_areas)
+        )
+        if not paragraph:
+            return EmailEvaluation(
+                approved=False,
+                revision_instructions=[
+                    "Keep the recognition in the opening and the task gap with the decision."
+                ],
+            )
+        return self.evaluate_feedback(
+            first_name=first_name,
+            position=position,
+            strengths=strengths,
+            growth_areas=growth_areas,
+            feedback=paragraph,
+        )
+
+    def evaluate_feedback(
+        self,
+        *,
+        first_name: str,
+        position: str,
+        strengths: list[str],
+        growth_areas: list[str],
+        feedback: str,
+    ) -> EmailEvaluation:
         if not growth_areas:
-            rule = (
-                "Only praise is allowed. No improvement advice or criticism. Encouragement is fine."
-            )
+            rule = "Only praise is allowed. Require a specific supported strength."
         elif not strengths:
-            rule = (
-                "Growth only. Require skill advice and a plausible benefit. Any compliment "
-                'fails, even before valid advice. Example: "Your accuracy impressed us. '
-                'Developing your planning could help you meet deadlines." fails for '
-                "the first sentence."
-            )
+            rule = "Require a specific gap in the task. No praise."
         else:
-            rule = "Require both supported praise and a relevant development topic with a benefit."
+            rule = "Require a supported strength and a distinct, supported gap in the task."
         data = {
             "first_name": first_name,
             "position": position,
             "strengths": strengths,
             "growth_areas": growth_areas,
-            "feedback": paragraph,
+            "feedback": feedback,
         }
         rubric = (PROMPTS / "evaluate.txt").read_text(encoding="utf-8")
         return self.generate(
@@ -241,11 +271,6 @@ class OllamaProvider:
             schema=EmailEvaluation,
             temperature=self.settings.evaluate_temperature,
         )
-
-    @staticmethod
-    def _editable_feedback(draft: EmailDraft, growth_areas: list[str]) -> str:
-        paragraph = draft.email_body.replace("\r\n", "\n").split("\n\n")[3]
-        return paragraph if growth_areas else paragraph.removesuffix(ENCOURAGEMENT)
 
     def revise_email(
         self,
@@ -261,7 +286,10 @@ class OllamaProvider:
         if evaluation.approved:
             return draft
         # If the original layout is broken, rebuild from evidence instead of editing it.
-        if not (strengths or growth_areas) or self._layout_issue(draft, first_name, position):
+        paragraph = editable_feedback(
+            draft, first_name, position, bool(strengths), bool(growth_areas)
+        )
+        if not paragraph:
             return self.generate_email(
                 first_name=first_name,
                 position=position,
@@ -273,7 +301,7 @@ class OllamaProvider:
             "position": position,
             "strengths": strengths,
             "growth_areas": growth_areas,
-            "feedback": self._editable_feedback(draft, growth_areas),
+            "feedback": paragraph,
             "revision_instructions": evaluation.revision_instructions,
         }
         return self._write_feedback(data)
