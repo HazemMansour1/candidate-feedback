@@ -25,3 +25,4 @@ class Settings(BaseSettings):
     evaluate_temperature: float = Field(default=0.0, ge=0, allow_inf_nan=False)
     revise_temperature: float = Field(default=0.4, ge=0, allow_inf_nan=False)
     sheet_tab: str = Field(default="Applications", min_length=1)
+    spreadsheet_id: str = ""

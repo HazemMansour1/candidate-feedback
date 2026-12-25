@@ -43,12 +43,11 @@ def desktop_flow(path: Path):
     )
 
 
-def _local_client():
-    """Only explicit login starts OAuth. Never print callback URLs or token values."""
+def credential_store():
+    """Use the operating system credential store for local secrets."""
     try:
         import keyring
 
-        flow = desktop_flow(client_path())
         vault = keyring.get_keyring()
         if type(vault).__module__ not in {
             "keyring.backends.Windows",
@@ -57,8 +56,15 @@ def _local_client():
         }:
             raise RuntimeError("A supported OS credential store is required.")
     except ImportError:
-        raise RuntimeError("Install the integrations extra to use Google OAuth.") from None
+        raise RuntimeError("Install the integrations extra to use the credential store.") from None
 
+    return vault
+
+
+def _local_client():
+    """Only explicit login starts OAuth. Never print callback URLs or token values."""
+    vault = credential_store()
+    flow = desktop_flow(client_path())
     return flow, vault
 
 

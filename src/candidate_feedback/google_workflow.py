@@ -51,8 +51,10 @@ async def run_google(
     return await graph.arun(application.to_decision_change(previous_decision))
 
 
-async def run_live(spreadsheet_id: str, application_id: str) -> FeedbackState:
-    """Manual run for a rejected application with no known previous decision."""
+async def run_live(
+    spreadsheet_id: str, application_id: str, *, previous_decision: Decision | None = None
+) -> FeedbackState:
+    """Use the previous decision when called by the edit trigger."""
     token = access_token()
     provider = OllamaProvider(Settings())
     try:
@@ -60,7 +62,14 @@ async def run_live(spreadsheet_id: str, application_id: str) -> FeedbackState:
             connect(SERVERS["Sheets"], token) as sheets,
             connect(SERVERS["Gmail"], token) as gmail,
         ):
-            return await run_google(sheets, gmail, spreadsheet_id, application_id, provider)
+            return await run_google(
+                sheets,
+                gmail,
+                spreadsheet_id,
+                application_id,
+                provider,
+                previous_decision=previous_decision,
+            )
     except ExceptionGroup as exc:
         # MCP task groups can wrap errors containing private request details.
         error = exc

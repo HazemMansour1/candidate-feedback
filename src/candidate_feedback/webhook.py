@@ -1,0 +1,109 @@
+"""Local receiver for single Google Sheets rejection edits."""
+
+import asyncio
+import logging
+import secrets
+from typing import Literal
+
+from fastapi import BackgroundTasks, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, model_validator
+
+from candidate_feedback.google_auth import credential_store
+from candidate_feedback.google_workflow import run_live
+from candidate_feedback.schemas import ApplicationId, Decision
+from candidate_feedback.settings import Settings
+
+logger = logging.getLogger("uvicorn.error")
+SERVICE = "candidate-feedback.webhook"
+ACCOUNT = "shared-secret"
+
+
+class RejectionEvent(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+
+    application_id: ApplicationId
+    previous_decision: Decision | None
+    decision: Literal["Rejected"]
+
+    @model_validator(mode="after")
+    def new_rejection(self):
+        if self.previous_decision == self.decision:
+            raise ValueError("Expected a new rejection")
+        return self
+
+
+def create_app() -> FastAPI:
+    vault = credential_store()
+    secret = vault.get_password(SERVICE, ACCOUNT)
+    if not secret or len(secret) < 32:
+        raise RuntimeError("Configure a webhook secret before starting the server.")
+    expected = f"Bearer {secret}".encode()
+    app = FastAPI(openapi_url=None)
+
+    @app.middleware("http")
+    async def authenticate(request: Request, call_next):
+        headers = request.headers.getlist("authorization")
+        if len(headers) != 1 or not secrets.compare_digest(headers[0].encode(), expected):
+            return JSONResponse(
+                {"detail": "Unauthorized"}, 401, headers={"WWW-Authenticate": "Bearer"}
+            )
+        return await call_next(request)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_event(request: Request, exc: RequestValidationError):
+        # Avoid echoing unexpected candidate information in validation errors.
+        return JSONResponse({"detail": "Invalid rejection event"}, 422)
+
+    spreadsheet_id = Settings().spreadsheet_id
+    if not spreadsheet_id:
+        raise RuntimeError("Set FEEDBACK_SPREADSHEET_ID before starting the webhook.")
+
+    # One local worker. Reserve IDs before acknowledging overlapping edits.
+    worker = asyncio.Lock()
+    pending: set[str] = set()
+    review: set[str] = set()
+
+    async def process(event: RejectionEvent):
+        key = event.application_id
+        try:
+            async with worker:
+                result = await run_live(
+                    spreadsheet_id, key, previous_decision=event.previous_decision
+                )
+            if result["outcome"] not in {"completed", "skip"}:
+                review.add(key)
+            logger.info("Feedback workflow %r: %s", key, result["outcome"])
+        except Exception as exc:
+            # The draft may already exist if the tracker write failed.
+            review.add(key)
+            logger.error("Check Gmail and Sheets for %r (%s)", key, type(exc).__name__)
+        finally:
+            pending.discard(key)
+
+    @app.post("/webhooks/rejection", status_code=202)
+    async def rejection(event: RejectionEvent, tasks: BackgroundTasks):
+        if event.application_id in review:
+            return JSONResponse({"status": "needs_review"}, 409)
+        if event.application_id in pending:
+            return {"status": "pending"}
+        pending.add(event.application_id)
+        tasks.add_task(process, event)
+        return {"status": "accepted"}
+
+    return app
+
+
+def main():
+    """Provision a secret once and serve only on this computer."""
+    import uvicorn
+
+    vault = credential_store()
+    if vault.get_password(SERVICE, ACCOUNT) is None:
+        vault.set_password(SERVICE, ACCOUNT, secrets.token_urlsafe(32))
+    uvicorn.run(create_app(), host="127.0.0.1", port=8000, access_log=False)
+
+
+if __name__ == "__main__":
+    main()
