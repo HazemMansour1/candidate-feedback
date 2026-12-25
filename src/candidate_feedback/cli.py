@@ -43,6 +43,9 @@ def check_environment(settings: Settings) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("google-tools", help="List Gmail and Sheets MCP tools without calling them")
+    google = commands.add_parser("google-auth", help="Check local Google OAuth configuration")
+    google.add_argument("--login", action="store_true", help="Sign in and store a refresh token")
     check = commands.add_parser("check", help="Verify the environment and SQLite recovery")
     check.add_argument("--ollama", action="store_true", help="Also test the local Ollama model")
     demo = commands.add_parser("demo", help="Run the LangGraph workflow on fictional applications")
@@ -74,6 +77,18 @@ def main() -> int:
         parser.error("--trace-content requires --langfuse")
 
     try:
+        if args.command == "google-tools":
+            import asyncio
+
+            from candidate_feedback.google_mcp import discover
+
+            asyncio.run(discover())
+            return 0
+        if args.command == "google-auth":
+            from candidate_feedback.google_auth import configure_google
+
+            configure_google(login=args.login)
+            return 0
         if args.command == "check":
             settings = Settings()
             check_environment(settings)

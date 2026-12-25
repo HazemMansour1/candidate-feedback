@@ -21,7 +21,11 @@ dependencies = [
 [project.optional-dependencies]
 integrations = [
     "fastapi>=0.115,<1",
-    "mcp>=1.12,<2",
+    "google-auth>=2.38,<3",
+    "google-auth-oauthlib>=1.2,<2",
+    "httpx>=0.28,<1",
+    "keyring>=25,<27",
+    "mcp>=1.24,<2",
     "ollama>=0.6,<1",
     "uvicorn>=0.34,<1",
 ]
