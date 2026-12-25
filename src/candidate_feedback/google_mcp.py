@@ -1,6 +1,7 @@
-"""Discover Google Workspace tools without invoking any of them."""
+"""Connect to Google Workspace MCP servers and discover their tools."""
 
 import asyncio
+from contextlib import asynccontextmanager
 
 from candidate_feedback.google_auth import access_token
 
@@ -10,7 +11,8 @@ SERVERS = {
 }
 
 
-async def list_tools(url: str, token: str) -> list[str]:
+@asynccontextmanager
+async def connect(url: str, token: str):
     import httpx
     from mcp import ClientSession
     from mcp.client.streamable_http import streamable_http_client
@@ -23,6 +25,11 @@ async def list_tools(url: str, token: str) -> list[str]:
         ClientSession(reader, writer) as session,
     ):
         await session.initialize()
+        yield session
+
+
+async def list_tools(url: str, token: str) -> list[str]:
+    async with connect(url, token) as session:
         names = []
         cursor = None
         while True:

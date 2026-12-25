@@ -1,6 +1,7 @@
 """Run the offline demo and verify local services."""
 
 import argparse
+import asyncio
 import sys
 from importlib.metadata import version
 from pathlib import Path
@@ -44,6 +45,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("google-tools", help="List Gmail and Sheets MCP tools without calling them")
+    live = commands.add_parser("google-run", help="Prepare one unsent Gmail draft from Sheets")
+    live.add_argument("spreadsheet_id")
+    live.add_argument("application_id")
     google = commands.add_parser("google-auth", help="Check local Google OAuth configuration")
     google.add_argument("--login", action="store_true", help="Sign in and store a refresh token")
     check = commands.add_parser("check", help="Verify the environment and SQLite recovery")
@@ -77,9 +81,21 @@ def main() -> int:
         parser.error("--trace-content requires --langfuse")
 
     try:
-        if args.command == "google-tools":
-            import asyncio
+        if args.command == "google-run":
+            from candidate_feedback.google_workflow import run_live
 
+            result = asyncio.run(run_live(args.spreadsheet_id, args.application_id))
+            print(result["outcome"].upper(), result["reason"])
+            if result.get("tool_calls"):
+                print(" -> ".join(result["tool_calls"]))
+                print(
+                    "Revisions",
+                    result.get("revisions", 0),
+                    "Neutral fallback",
+                    result.get("used_fallback", False),
+                )
+            return int(result["outcome"] == "needs_review")
+        if args.command == "google-tools":
             from candidate_feedback.google_mcp import discover
 
             asyncio.run(discover())

@@ -57,19 +57,27 @@ def require_eligible(application: Application) -> None:
         raise ValueError("Application is not eligible")
 
 
-async def check_existing_draft(sheets, application: Application) -> str | None:
-    """Look up the registered Draft ID using only the tracker and Application ID."""
-    ids = await _read_values(sheets, application.tracker_id, "A2:A")
+async def find_application(
+    sheets, spreadsheet_id: str, application_id: str
+) -> tuple[int, Application]:
+    """Resolve a unique application ID and confirm the row has not moved."""
+    ids = await _read_values(sheets, spreadsheet_id, "A2:A")
     matches = [
         row
         for row, cells in enumerate(ids, start=2)
-        if cells and str(cells[0]).strip() == application.application_id
+        if cells and str(cells[0]).strip() == application_id
     ]
     if len(matches) != 1:
         raise ValueError("Expected exactly one matching Application ID")
-    current = await read_application(sheets, application.tracker_id, matches[0])
-    if current.application_id != application.application_id:
+    current = await read_application(sheets, spreadsheet_id, matches[0])
+    if current.application_id != application_id:
         raise RuntimeError("Application moved during draft lookup")
+    return matches[0], current
+
+
+async def check_existing_draft(sheets, application: Application) -> str | None:
+    """Look up the registered Draft ID using only the tracker and Application ID."""
+    _, current = await find_application(sheets, application.tracker_id, application.application_id)
     if current.existing_draft_ref:
         return current.existing_draft_ref
     # A missing ID alone cannot authorize creating a draft from stale data.

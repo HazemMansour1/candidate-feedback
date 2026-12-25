@@ -1,5 +1,7 @@
 """Connect the workflow nodes and run the graph for one application."""
 
+from collections.abc import Callable
+
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langsmith import tracing_context
@@ -32,7 +34,10 @@ class FeedbackGraph:
         tracker: InMemoryTracker | None = None,
         provider: FeedbackProvider | None = None,
         drafts: LocalDraftStore | None = None,
+        draft_agent: Callable | None = None,
     ):
+        if draft_agent is not None and (drafts is not None or tracker is None or provider is None):
+            raise ValueError("The draft agent requires a tracker, a provider and no local store")
         builder = StateGraph(FeedbackState, context_schema=RunContext)
         builder.add_node("check_application", check_application)
         builder.add_edge(START, "check_application")
@@ -51,7 +56,7 @@ class FeedbackGraph:
                 lambda state: state["outcome"],
                 {"eligible": "sanitize_feedback", "skip": END},
             )
-            if drafts is None:
+            if drafts is None and draft_agent is None:
                 builder.add_edge("sanitize_feedback", END)
             else:
                 builder.add_node(
@@ -74,19 +79,31 @@ class FeedbackGraph:
                     "neutral_fallback",
                     lambda state, runtime: neutral_fallback(state, runtime.context),
                 )
-                builder.add_node(
-                    "save_draft",
-                    lambda state, runtime: save_draft(state, tracker, drafts, runtime.context),
-                )
-                builder.add_node(
-                    "update_tracker",
-                    lambda state, runtime: update_tracker(state, tracker, runtime.context),
-                )
+                if draft_agent is not None:
+                    destination = "draft_agent"
+                    builder.add_node(destination, draft_agent)
+                    builder.add_edge(destination, END)
+                else:
+                    destination = "save_draft"
+                    builder.add_node(
+                        "save_draft",
+                        lambda state, runtime: save_draft(state, tracker, drafts, runtime.context),
+                    )
+                    builder.add_node(
+                        "update_tracker",
+                        lambda state, runtime: update_tracker(state, tracker, runtime.context),
+                    )
+                    builder.add_conditional_edges(
+                        "save_draft",
+                        lambda state: state["outcome"],
+                        {"eligible": "update_tracker", "skip": END},
+                    )
+                    builder.add_edge("update_tracker", END)
                 builder.add_conditional_edges(
                     "evaluate_email",
                     lambda state: state["outcome"],
                     {
-                        "approved": "save_draft",
+                        "approved": destination,
                         "revise": "revise_email",
                         "fallback": "neutral_fallback",
                         "skip": END,
@@ -97,16 +114,14 @@ class FeedbackGraph:
                     lambda state: state["outcome"],
                     {"eligible": "evaluate_email", "fallback": "neutral_fallback", "skip": END},
                 )
-                builder.add_edge("neutral_fallback", "save_draft")
+                builder.add_edge("neutral_fallback", destination)
                 for source, target in (
                     ("sanitize_feedback", "generate_email"),
                     ("generate_email", "evaluate_email"),
-                    ("save_draft", "update_tracker"),
                 ):
                     builder.add_conditional_edges(
                         source, lambda state: state["outcome"], {"eligible": target, "skip": END}
                     )
-                builder.add_edge("update_tracker", END)
         self._graph = builder.compile(checkpointer=checkpointer)
 
     def run(
@@ -130,6 +145,11 @@ class FeedbackGraph:
                 },
                 context=context,
             )
+
+    async def arun(self, change: DecisionChange) -> FeedbackState:
+        """Run a live application without checkpointing private Google data."""
+        with tracing_context(enabled=False):
+            return await self._graph.ainvoke({"change": change.model_dump()}, context=RunContext())
 
     def snapshot(self, thread_id: str):
         return self._graph.get_state({"configurable": {"thread_id": thread_id}})

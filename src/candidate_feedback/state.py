@@ -21,7 +21,10 @@ class FeedbackState(TypedDict):
     """Start with a validated decision change. Nodes add the remaining fields."""
 
     change: dict[str, object]
-    outcome: NotRequired[Literal["eligible", "approved", "revise", "fallback", "skip"]]
+    outcome: NotRequired[
+        Literal["eligible", "approved", "revise", "fallback", "skip", "completed", "needs_review"]
+    ]
+    tool_calls: NotRequired[list[str]]
     used_fallback: NotRequired[bool]
     revisions: NotRequired[int]
     reason: NotRequired[str]
