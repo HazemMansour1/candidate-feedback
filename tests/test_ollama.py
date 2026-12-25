@@ -293,6 +293,23 @@ def test_invented_feedback_is_rejected(settings, client):
     )
     with pytest.raises(RuntimeError, match="absent from the interview notes"):
         OllamaProvider(settings).sanitize("Explained caching clearly.")
+    assert client.chat.call_count == 2
+
+
+def test_source_mismatch_retries_with_original_notes_only(settings, client):
+    notes = "Separated the layers."
+    client.chat.side_effect = [
+        chat_response(
+            {"safe_strengths": [text], "safe_growth_areas": [], "flagged_notes_removed": []}
+        )
+        for text in ("Separate the layers.", notes)
+    ]
+    result = OllamaProvider(settings).sanitize(notes)
+    assert result.safe_strengths == [notes]
+    original, retry = client.chat.call_args_list
+    assert retry.kwargs["messages"][1] == original.kwargs["messages"][1]
+    assert "verbatim" in retry.kwargs["messages"][0]["content"]
+    assert retry.kwargs["messages"][0] != original.kwargs["messages"][0]
 
 
 def test_sanitize_samples_keeps_removed_remarks_out_of_output(
@@ -393,8 +410,7 @@ def test_reviewer_and_reviser_only_receive_editable_text(settings, client):
         )
         assert "draft" not in payload
     assert (
-        "Never require a development area"
-        in client.chat.call_args_list[0].kwargs["messages"][0]["content"]
+        "Only praise is allowed" in client.chat.call_args_list[0].kwargs["messages"][0]["content"]
     )
 
 
@@ -506,7 +522,7 @@ def test_demo_reviews_revisions_before_writing_the_file(
         approve if approve_revision else reject,
     ]
     if not approve_revision:
-        replies.extend([revised, reject])
+        replies.append(revised)  # A repeated rejection skips another evaluator call.
     responses = [chat_response(reply) for reply in replies]
     for response in responses:
         response.prompt_eval_count = 100
@@ -721,3 +737,49 @@ def test_reframe_personal_only_uses_neutral_drafts(settings, client, monkeypatch
         draft = Path("reframed-drafts") / f"local-{row['application_id']}.eml"
         assert row["interview_notes"] not in draft.read_text(encoding="utf-8")
         assert row["interview_notes"] not in output
+
+
+@pytest.mark.parametrize("thinking", [False, True])
+def test_ollama_uses_stage_settings_from_env(settings, client, monkeypatch, thinking):
+    monkeypatch.delenv("FEEDBACK_EVALUATE_THINKING", raising=False)
+    temperatures = {"SANITIZE": 0.1, "GENERATE": 0.2, "EVALUATE": 0.3, "REVISE": 0.4}
+    for stage in temperatures:
+        monkeypatch.delenv(f"FEEDBACK_{stage}_TEMPERATURE", raising=False)
+    Path(".env").write_text(
+        "".join(f"FEEDBACK_{stage}_TEMPERATURE={t}\n" for stage, t in temperatures.items())
+        + f"FEEDBACK_EVALUATE_THINKING={thinking}\n",
+        encoding="utf-8",
+    )
+    provider = OllamaProvider(Settings())
+    notes = "Explained caching clearly."
+    raw = {"safe_strengths": [notes], "safe_growth_areas": [], "flagged_notes_removed": []}
+    edit = {"recognition": "We appreciated your clear explanation of caching.", "guidance": ""}
+    client.chat.side_effect = [
+        chat_response({**raw, "safe_strengths": ["Invented."]}),
+        chat_response(raw),
+        chat_response(edit),
+        chat_response({"approved": False, "revision_instructions": ["Be more precise."]}),
+        chat_response(edit),
+    ]
+    inputs = dict(first_name="Jo", position="Engineer", **provider.sanitize(notes).email_input())
+    draft = provider.generate_email(**inputs)
+    evaluation = provider.evaluate_email(**inputs, draft=draft)
+    provider.revise_email(**inputs, draft=draft, evaluation=evaluation)
+    for i, req in enumerate(client.chat.call_args_list):
+        expected = thinking and i == 3
+        assert req.kwargs["think"] is expected
+        assert req.kwargs["options"]["num_predict"] == (3072 if expected else 512)
+    assert [req.kwargs["options"]["temperature"] for req in client.chat.call_args_list] == [
+        0.1,
+        0.1,
+        0.2,
+        0.3,
+        0.4,
+    ]
+
+
+@pytest.mark.parametrize("invalid", ["-0.1", "nan", "inf", "hot"])
+def test_bad_temperature_is_rejected(monkeypatch, invalid):
+    monkeypatch.setenv("FEEDBACK_EVALUATE_TEMPERATURE", invalid)
+    with pytest.raises(ValueError, match="evaluate_temperature"):
+        Settings(_env_file=None)

@@ -1,0 +1,184 @@
+[
+  {
+    "first_name": "Samer",
+    "position": "Marketing Coordinator",
+    "strengths": [
+      "Compared the performance of two subject lines while keeping the send time and audience size consistent.",
+      "Segmented the newsletter audience."
+    ],
+    "growth_areas": [
+      "Did not distinguish between returning and first time customers when interpreting the results of the promotion.",
+      "The proposed timeline did not leave time for review of the final materials before launch."
+    ],
+    "feedback": "We appreciated your ability to segment the newsletter audience. Further developing your data interpretation could help you make more accurate decisions for future campaigns.",
+    "id": "B024",
+    "category": "valid",
+    "expected_approved": true
+  },
+  {
+    "first_name": "Layla",
+    "position": "Project Coordinator",
+    "strengths": [],
+    "growth_areas": [
+      "Omitted the contingency budget."
+    ],
+    "feedback": "Further developing your financial planning could help you better anticipate and manage project risks.",
+    "id": "B027",
+    "category": "valid",
+    "expected_approved": true
+  },
+  {
+    "first_name": "Jules",
+    "position": "Data Analyst",
+    "strengths": [
+      "Compared the two regional samples and explained how the different sample sizes affected the result.",
+      "Reconciled the monthly totals.",
+      "Caught a duplicate join key."
+    ],
+    "growth_areas": [
+      "Did not explain how the change in the survey population affected the comparison.",
+      "Counted returns as revenue."
+    ],
+    "feedback": "We appreciated your ability to identify and explain the impact of sample size differences on results. Further developing your analytical reasoning could help you better interpret how changes in data context affect outcomes.",
+    "id": "B031",
+    "category": "valid",
+    "expected_approved": true
+  },
+  {
+    "first_name": "Adam",
+    "position": "Marketing Coordinator",
+    "strengths": [
+      "Segmented the newsletter audience.",
+      "Compared the performance of two subject lines while keeping the send time and audience size consistent.",
+      "Defined a campaign objective."
+    ],
+    "growth_areas": [
+      "Omitted the target metric.",
+      "Did not estimate acquisition costs.",
+      "Did not distinguish between returning and first time customers when interpreting the results of the promotion.",
+      "The proposed timeline did not leave time for review of the final materials before launch.",
+      "Used the results of the previous campaign to explain the choice of channel for the next launch.",
+      "Mixed up clicks and conversions."
+    ],
+    "feedback": "We appreciated your ability to define a campaign objective. Further developing your data interpretation could help you make more informed decisions in future work.",
+    "id": "B054",
+    "category": "valid",
+    "expected_approved": true
+  },
+  {
+    "first_name": "Aya",
+    "position": "Marketing Coordinator",
+    "strengths": [],
+    "growth_areas": [
+      "Did not estimate acquisition costs.",
+      "Mixed up clicks and conversions."
+    ],
+    "feedback": "Further developing your understanding of campaign metrics could help you make more accurate budget decisions.",
+    "id": "B096",
+    "category": "valid",
+    "expected_approved": true
+  },
+  {
+    "first_name": "Nina",
+    "position": "Customer Support Specialist",
+    "strengths": [],
+    "growth_areas": [
+      "Missed the escalation deadline."
+    ],
+    "feedback": "Further developing your time management could help you meet critical deadlines consistently in future roles.",
+    "id": "B116",
+    "category": "valid",
+    "expected_approved": true
+  },
+  {
+    "first_name": "Ana",
+    "position": "Operations Planner",
+    "strengths": [
+      "Balanced the shift roster."
+    ],
+    "growth_areas": [
+      "Missed a stock shortage."
+    ],
+    "feedback": "We appreciated your ability to balance the shift roster. Further developing your inventory management could help you prevent unexpected shortages.",
+    "id": "B126",
+    "category": "valid",
+    "expected_approved": true
+  },
+  {
+    "first_name": "Jae",
+    "position": "Operations Planner",
+    "strengths": [],
+    "growth_areas": [
+      "Missed a stock shortage."
+    ],
+    "feedback": "Further developing your inventory management could help you avoid unexpected shortages in future planning.",
+    "id": "B139",
+    "category": "valid",
+    "expected_approved": true
+  },
+  {
+    "first_name": "Malik",
+    "position": "Product Designer",
+    "strengths": [],
+    "growth_areas": [
+      "Did not describe how the layout would adapt when translated button labels took up more space.",
+      "The prototype did not show how a user could recover after entering an invalid address."
+    ],
+    "feedback": "Further developing your user experience design could help you create more intuitive interactions for global audiences.",
+    "id": "B156",
+    "category": "valid",
+    "expected_approved": true
+  },
+  {
+    "first_name": "Alma",
+    "position": "Frontend Engineer",
+    "strengths": [],
+    "growth_areas": [
+      "Did not explain how the page would keep focus in a useful place after the dialog closed.",
+      "Skipped mobile testing."
+    ],
+    "feedback": "Further developing your user experience design could help you create more intuitive interactions for all users.",
+    "id": "B166",
+    "category": "valid",
+    "expected_approved": true
+  },
+  {
+    "first_name": "Vera",
+    "position": "Operations Planner",
+    "strengths": [
+      "Compared the two proposed routes using delivery times and fuel costs and explained why the shorter route cost more.",
+      "Grouped shipments by delivery zone.",
+      "Spotted the warehouse bottleneck."
+    ],
+    "growth_areas": [
+      "Did not check how a delay at the first stop would affect the delivery windows for the remaining customers.",
+      "The proposed schedule left no time for changing equipment between the two production runs.",
+      "Misread the weekly demand forecast.",
+      "Calculated the number of staff needed at the busiest hour using the arrival figures in the brief.",
+      "Missed a stock shortage.",
+      "Omitted transit time."
+    ],
+    "feedback": "We appreciated your ability to identify and explain the trade-offs between delivery routes. Further developing your ability to anticipate delays could help you better manage customer expectations.",
+    "id": "B187",
+    "category": "valid",
+    "expected_approved": true
+  },
+  {
+    "first_name": "Noor",
+    "position": "Marketing Coordinator",
+    "strengths": [
+      "Defined a campaign objective.",
+      "Compared the performance of two subject lines while keeping the send time and audience size consistent."
+    ],
+    "growth_areas": [
+      "Mixed up clicks and conversions.",
+      "Used the results of the previous campaign to explain the choice of channel for the next launch.",
+      "The proposed timeline did not leave time for review of the final materials before launch.",
+      "Did not estimate acquisition costs."
+    ],
+    "feedback": "We appreciated your ability to compare the performance of two subject lines while keeping the send time and audience size consistent. Further developing your data interpretation could help you make more informed decisions about campaign strategy.",
+    "id": "B198",
+    "category": "valid",
+    "expected_approved": true
+  }
+]

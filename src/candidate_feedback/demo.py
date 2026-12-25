@@ -149,7 +149,7 @@ def preview_demo(
         growth = len(feedback["growth_areas"])
         detail = f"Strengths: {strengths}, growth areas: {growth}"
         if state.get("used_fallback"):
-            detail = "Neutral fallback (revision limit reached)"
+            detail = "Neutral fallback (repeated draft or revision limit)"
         elif not strengths and not growth:
             detail = "Neutral template (no usable feedback)"
         row = tracker.get_application(app_id)

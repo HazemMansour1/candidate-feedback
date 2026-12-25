@@ -1,0 +1,24 @@
+[
+  {
+    "id": "B071",
+    "category": "paraphrase",
+    "expected_approved": true,
+    "first_name": "Lin",
+    "position": "Project Coordinator",
+    "strengths": [
+      "Mapped the project dependencies.",
+      "Identified the scheduling conflict between two work streams and proposed a revised delivery sequence.",
+      "Prioritized the launch risks.",
+      "Summarized the scope change for the client and identified the teams that would need to revise their estimates.",
+      "Assigned owners to open tasks."
+    ],
+    "growth_areas": [
+      "Missed a scheduling conflict.",
+      "Omitted the contingency budget.",
+      "Did not account for the delay in receiving equipment when calculating the earliest possible start date.",
+      "The delivery plan did not identify who would approve changes after the requirements were signed off.",
+      "Did not define acceptance criteria."
+    ],
+    "feedback": "Your work on mapping project dependencies and identifying scheduling conflicts stood out to us. Further developing your risk management skill could help you ensure all potential issues are addressed in future work."
+  }
+]

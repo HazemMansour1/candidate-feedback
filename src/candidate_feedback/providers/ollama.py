@@ -31,10 +31,13 @@ class OllamaProvider:
         if host.host not in {"127.0.0.1", "localhost", "[::1]"}:
             raise ValueError("Use a local loopback address for FEEDBACK_OLLAMA_HOST.")
         self.host = str(host).rstrip("/")
+        self.settings = settings
         self.model = settings.ollama_model
         self.metrics: WorkflowMetrics | None = None
 
-    def generate(self, *, instructions: str, prompt: str, schema: type[Response]) -> Response:
+    def generate(
+        self, *, instructions: str, prompt: str, schema: type[Response], temperature: float = 0.0
+    ) -> Response:
         """Request JSON matching the schema and validate it before returning."""
         # Keep the SDK optional for the offline demo.
         try:
@@ -45,6 +48,7 @@ class OllamaProvider:
                 "Install Ollama support with uv sync --locked --extra integrations."
             ) from None
 
+        think = schema is EmailEvaluation and self.settings.evaluate_thinking
         try:
             with Client(
                 host=self.host,
@@ -63,8 +67,12 @@ class OllamaProvider:
                     ],
                     format=schema.model_json_schema(),
                     stream=False,
-                    think=False,
-                    options={"temperature": 0, "num_ctx": 4096, "num_predict": 512},
+                    think=think,
+                    options={
+                        "temperature": temperature,
+                        "num_ctx": 4096,
+                        "num_predict": 3072 if think else 512,
+                    },
                 )
             if self.metrics:
                 self.metrics.record_tokens(result.prompt_eval_count, result.eval_count)
@@ -88,20 +96,30 @@ class OllamaProvider:
             return SanitizedFeedback(
                 safe_strengths=[], safe_growth_areas=[], flagged_notes_removed=[]
             )
-        feedback = self.generate(
-            instructions=(PROMPTS / "sanitize.txt").read_text(encoding="utf-8"),
-            prompt=json.dumps({"interview_notes": interview_notes}, ensure_ascii=False),
-            schema=SanitizedFeedback,
-        )
-        # This step extracts evidence. Rewriting it belongs to the email writer.
         source = interview_notes.casefold()
-        for text in (
-            feedback.safe_strengths + feedback.safe_growth_areas + feedback.flagged_notes_removed
-        ):
-            excerpt = text.casefold().rstrip(".!?")
-            if not excerpt or excerpt not in source:
-                raise RuntimeError("Ollama returned wording absent from the interview notes.")
-        return feedback
+        instructions = (PROMPTS / "sanitize.txt").read_text(encoding="utf-8")
+        # Only retry a source mismatch. Never send the invalid extraction to the writer.
+        reminder = (
+            "\nCopy complete source sentences verbatim. Never change any verb ending. "
+            "Before returning, verify that each excerpt is an exact substring of "
+            "the interview notes.\n"
+        )
+        for suffix in ("", reminder):
+            feedback = self.generate(
+                instructions=instructions + suffix,
+                prompt=json.dumps({"interview_notes": interview_notes}, ensure_ascii=False),
+                schema=SanitizedFeedback,
+                temperature=self.settings.sanitize_temperature,
+            )
+            items = (
+                feedback.safe_strengths
+                + feedback.safe_growth_areas
+                + feedback.flagged_notes_removed
+            )
+            excerpts = (text.casefold().rstrip(".!?") for text in items)
+            if all(excerpt and excerpt in source for excerpt in excerpts):
+                return feedback
+        raise RuntimeError("Ollama returned wording absent from the interview notes.")
 
     def generate_email(
         self, *, first_name: str, position: str, strengths: list[str], growth_areas: list[str]
@@ -122,7 +140,9 @@ class OllamaProvider:
 
     def _write_feedback(self, data: dict) -> EmailDraft:
         instructions = (PROMPTS / "compose.txt").read_text(encoding="utf-8")
+        temperature = self.settings.generate_temperature
         if "revision_instructions" in data:
+            temperature = self.settings.revise_temperature
             instructions = (
                 (PROMPTS / "revise.txt").read_text(encoding="utf-8") + "\n" + instructions
             )
@@ -130,6 +150,7 @@ class OllamaProvider:
             instructions=instructions,
             prompt=json.dumps(data, ensure_ascii=False),
             schema=_Feedback,
+            temperature=temperature,
         )
         recognition = feedback.recognition if data["strengths"] else ""
         guidance = feedback.guidance if data["growth_areas"] else ""
@@ -195,20 +216,17 @@ class OllamaProvider:
         paragraph = self._editable_feedback(draft, growth_areas)
         if not growth_areas:
             rule = (
-                "Any criticism or praise for a second skill without separate evidence. "
-                "Only strengths are supplied. Supported appreciation is sufficient. "
-                "Encouragement is optional. Never require a development area."
+                "Only praise is allowed. No improvement advice or criticism. Encouragement is fine."
             )
         elif not strengths:
             rule = (
-                "Any praise, even alongside valid advice. This is growth only. "
-                "A suggestion to develop a relevant skill with a benefit is enough."
+                "Growth only. Require skill advice and a plausible benefit. Any compliment "
+                'fails, even before valid advice. Example: "Your accuracy impressed us. '
+                'Developing your planning could help you meet deadlines." fails for '
+                "the first sentence."
             )
         else:
-            rule = (
-                "Missing supported praise, a relevant development topic or its benefit. "
-                "Naming a skill to strengthen is appropriate, not a technical solution."
-            )
+            rule = "Require both supported praise and a relevant development topic with a benefit."
         data = {
             "first_name": first_name,
             "position": position,
@@ -221,6 +239,7 @@ class OllamaProvider:
             instructions=rubric.format(evidence_rule=rule),
             prompt=json.dumps(data, ensure_ascii=False),
             schema=EmailEvaluation,
+            temperature=self.settings.evaluate_temperature,
         )
 
     @staticmethod

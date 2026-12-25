@@ -1,6 +1,6 @@
 """Shared state for a single application in LangGraph."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal, NotRequired, TypedDict
 
 from candidate_feedback.schemas import Application, EmailDraft, EmailEvaluation
@@ -13,6 +13,7 @@ class RunContext:
     application: Application | None = None
     draft: EmailDraft | None = None
     evaluation: EmailEvaluation | None = None
+    rejected_drafts: list[EmailDraft] = field(default_factory=list)
     flagged_notes: list[str] | None = None  # Only collected for detailed demo traces.
 
 

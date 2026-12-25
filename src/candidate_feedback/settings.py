@@ -19,4 +19,9 @@ class Settings(BaseSettings):
     runtime_dir: Path = Path("runs")
     ollama_host: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:11434")
     ollama_model: str = Field(default="qwen3:4b", min_length=1)
+    sanitize_temperature: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+    generate_temperature: float = Field(default=0.3, ge=0, allow_inf_nan=False)
+    evaluate_thinking: bool = False
+    evaluate_temperature: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+    revise_temperature: float = Field(default=0.4, ge=0, allow_inf_nan=False)
     sheet_tab: str = Field(default="Applications", min_length=1)

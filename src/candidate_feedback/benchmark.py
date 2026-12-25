@@ -13,7 +13,7 @@ def benchmark(path: Path, provider: OllamaProvider) -> int:
     print(f"Evaluating {len(cases)} cases with {provider.model}", flush=True)
     counts = Counter()
     for index, case in enumerate(cases, 1):
-        identity = dict(first_name="Sam", position=case["position"])
+        identity = dict(first_name=case.get("first_name", "Sam"), position=case["position"])
         # Pass the complete paragraph unchanged, without automatic encouragement.
         draft = compose_draft(**identity, strengths=[], growth_areas=[case["feedback"]])
         if not (case["strengths"] or case["growth_areas"]) or (

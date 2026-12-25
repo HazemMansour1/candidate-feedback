@@ -97,13 +97,14 @@ def evaluate_email(
 def revise_email(
     state: FeedbackState, tracker: InMemoryTracker, provider: FeedbackProvider, context: RunContext
 ) -> dict[str, object]:
-    """Replace the in-memory draft and require a fresh evaluation."""
+    """Only send a new draft back to the evaluator."""
     row = context.application
     if row is None or context.draft is None or context.evaluation is None:
         raise RuntimeError("No reviewed draft for this run")
     if tracker.get_application(row.application_id) != row:
         return {"outcome": "skip", "reason": "Application changed before revision"}
 
+    context.rejected_drafts.append(context.draft)
     context.draft = provider.revise_email(
         first_name=row.first_name,
         position=row.position,
@@ -111,24 +112,28 @@ def revise_email(
         evaluation=context.evaluation,
         **state["feedback"],
     )
+    revisions = state.get("revisions", 0) + 1
     context.evaluation = None
-    return {
-        "outcome": "eligible",
-        "reason": "Email revised",
-        "revisions": state.get("revisions", 0) + 1,
-    }
+    if context.draft in context.rejected_drafts:
+        return {
+            "outcome": "fallback",
+            "reason": "Revision repeated a rejected draft",
+            "revisions": revisions,
+        }
+    return {"outcome": "eligible", "reason": "Email revised", "revisions": revisions}
 
 
 def neutral_fallback(state: FeedbackState, context: RunContext) -> dict[str, object]:
-    """Replace the rejected email with a fixed template after the last review."""
+    """Use the neutral template when a revision repeats or runs out of attempts."""
     row = context.application
-    if (
-        row is None
-        or context.evaluation is None
-        or context.evaluation.approved
-        or state.get("revisions", 0) < MAX_REVISIONS
-    ):
-        raise RuntimeError("Fallback requires a rejected final revision")
+    exhausted = (
+        state.get("revisions", 0) >= MAX_REVISIONS
+        and context.evaluation is not None
+        and not context.evaluation.approved
+    )
+    repeated = context.draft in context.rejected_drafts
+    if row is None or state["outcome"] != "fallback" or not (exhausted or repeated):
+        raise RuntimeError("Fallback requires a repeated or finally rejected draft")
     context.draft = compose_draft(
         first_name=row.first_name, position=row.position, strengths=[], growth_areas=[]
     )

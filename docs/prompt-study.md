@@ -105,3 +105,200 @@ of B014, B041, B108, B115 and B184 matched all five categories with zero
 verbatim flagged matches. This follow-up does not replace the full run.
 The original eight-row demo improved from one to three first-pass approvals
 among three personalized drafts. The two neutral templates were unchanged.
+
+## Steps 3.5.1–3.5.3 / Qwen3 8B
+
+The workflow still checks the tracker, sanitizes notes, writes, evaluates and
+revises at most twice. A rewrite that exactly matches any rejected subject
+and body from this invocation now goes directly to the neutral template.
+That includes returning to the original after a different first revision.
+Prior drafts stay in private run context. HR still reviews every saved draft.
+
+### Reproduce the checks
+
+Run from the repository root with Ollama running and the integrations installed.
+
+```powershell
+$env:FEEDBACK_OLLAMA_MODEL = "qwen3:8b"
+uv run --no-sync candidate-feedback benchmark
+uv run --no-sync candidate-feedback benchmark --suite replay
+uv run --no-sync candidate-feedback benchmark --suite holdout
+uv run --no-sync candidate-feedback batch --ollama
+```
+
+The default suite has 30 labeled cases. The replay suite contains 12
+paragraphs selected from previous failures and judged acceptable for this
+study. The 24 additional examples pair a valid draft with a flawed draft for
+the same evidence. Those labels are synthetic. The model sees no expected
+labels, case IDs or categories. Treat the holdout as a regression set after
+this comparison. Use new, independently labeled cases for future selection.
+
+### Prompt selection
+
+We tested roles, specific goals and contrasting examples following
+[Anthropic’s prompting guidance](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices).
+The [OpenAI evaluation guide](https://developers.openai.com/api/docs/guides/evaluation-best-practices)
+informed the separate pass/fail checks. We kept schema validation and
+temperature zero following [Ollama’s structured output guidance](https://docs.ollama.com/capabilities/structured-outputs).
+These are experiments with prompt combinations on one local model. They
+do not establish that a technique generalizes to other models.
+
+| Prompt | Correct / 42 | Flawed approved / 24 | Valid rejected / 18 |
+| --- | ---: | ---: | ---: |
+| Original | 29 | 1 | 12 |
+| Recruiter persona and goal | 37 | 3 | 2 |
+| Persona plus contrasting examples | 37 | 3 | 2 |
+| Short checklist | 32 | 10 | 0 |
+| Shorter defect rules | 38 | 2 | 2 |
+| Fact checker | 31 | 5 | 6 |
+| Category rules | 39 | 1 | 2 |
+| Evidence auditor | 27 | 13 | 2 |
+| Auditor with examples | 27 | 15 | 0 |
+| Stricter growth rule | 39 | 1 | 2 |
+| Selected growth-only counterexample | 39 | 0 | 3 |
+
+The selected prompt tied for the highest development score while catching
+all labeled defects. It accepts supported skill paraphrases and possible
+future benefits. When there are no strengths, it illustrates how even a
+valid suggestion can contain unsupported praise. It passed 30/30 on the
+original suite and 9/12 on replay. On the fresh pairs the score rose from
+20/24 to 23/24. Both reviewers approved an unsupported team management
+claim in H1b. A higher approval rate alone cannot establish quality.
+
+In a separate test of 18 identical draft/critique pairs, the new reviser
+repeated the whole paragraph 4 times versus 7 previously. It left the
+growth sentence unchanged 5 times versus 10. It now targets the disputed
+sentence and checks the suggested correction against the evidence.
+
+### Full workflow comparison
+
+| Same 200 applications | Original | Updated |
+| --- | ---: | ---: |
+| Skipped | 30 | 30 |
+| No usable evidence | 10 | 10 |
+| First-pass approvals | 112 | 153 |
+| Approved after revision | 5 | 4 |
+| Neutral fallback | 43 | 2 |
+| Workflow errors | 0 | 1 |
+| Personalized drafts saved | 117 | 157 |
+| Model calls | 673 | 495 |
+| Total tokens | 336,074 | 266,649 |
+
+The updated batch includes the earlier sanitizer fix for B041 and B115.
+The model can vary between requests. These totals include the original
+attempt at each row, excluding all follow-up runs. A saved personalized
+draft is not proof of correct or polished feedback. See B015 for awkward
+phrasing and B041 for the evaluator quoting its own example. The latter
+went to neutral fallback. Removing the example helped B041 in a focused
+test but let an unsupported compliment through again.
+
+B085 stopped before drafting when extraction changed “Separated” to
+“Separate”. We subsequently added one retry with a verbatim reminder only
+on source mismatch. The same source check applies again. The isolated
+rerun succeeded on the first extraction. The figures above precede that
+retry change.
+
+## Evaluator temperature study
+
+The four temperatures are independent. Set them in the local `.env` file
+or override them in PowerShell for a single session. Use finite, nonnegative
+values. Restart the command after an edit.
+
+```dotenv
+FEEDBACK_SANITIZE_TEMPERATURE=0.0
+FEEDBACK_GENERATE_TEMPERATURE=0.3
+FEEDBACK_EVALUATE_TEMPERATURE=0.0
+FEEDBACK_REVISE_TEMPERATURE=0.4
+```
+
+To try one setting on a single suite, or repeat the complete comparison,
+run these commands from the project root with Ollama running.
+
+```powershell
+$env:FEEDBACK_OLLAMA_MODEL = "qwen3:8b"
+$env:FEEDBACK_EVALUATE_TEMPERATURE = "0.5"
+uv run --no-sync candidate-feedback benchmark --suite replay
+Remove-Item Env:FEEDBACK_EVALUATE_TEMPERATURE
+uv run --no-sync python scripts/temperature_study.py
+```
+
+The study overrides only the evaluation temperature per provider. It prints
+the results directory, saves each decision in `results.jsonl` and writes
+`summary.csv` on completion. One warm-up request is excluded. Each round
+shuffles the same 66 fixed paragraphs and rotates which temperature goes
+first. All settings use the same prompt, Pydantic schema and local model
+with thinking disabled. Only the evaluator runs. The writer and reviser
+temperatures are starting points and were not evaluated in this study.
+
+Each temperature made 198 judgments across three rounds, with 108 chances
+to approve a flawed paragraph and 90 chances to reject an acceptable one.
+Consistency means the verdict stayed the same across all three rounds,
+even if wrong. Time includes local request overhead. Token totals include
+both prompts and completions. No timing comparison with the full drafting
+workflow is implied.
+
+| Temperature | Correct / 198 | False approvals | False rejections | Consistent / 66 | Mean seconds | Tokens |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.0 | 186 | 3 | 9 | 66 | 1.006 | 62,429 |
+| 0.1 | 186 | 3 | 9 | 66 | 0.989 | 62,299 |
+| 0.2 | 186 | 3 | 9 | 66 | 1.018 | 62,545 |
+| 0.3 | 186 | 3 | 9 | 66 | 1.029 | 62,645 |
+| 0.5 | 188 | 4 | 6 | 65 | 1.016 | 62,553 |
+| 0.7 | 181 | 4 | 13 | 64 | 1.053 | 62,850 |
+
+All 1,188 calls completed on local Qwen3 8B. Temperatures 0.0 through
+0.3 produced the same decisions, including three false approvals of the
+same unsupported management claim (H1b). Keep 0.0 as the default. At 0.5
+the model accepted B027 correctly three times but also accepted a fabricated
+negotiation skill once in benchmark case 7. We prioritize avoiding false
+approvals. This is a small repeated sample, and the labels have already
+been used for evaluation. It cannot establish a universally optimal setting.
+
+## Thinking mode on the evaluator
+
+Run from the repository root with local Langfuse configured and Qwen3 8B
+installed in Ollama.
+
+```powershell
+uv run --no-sync python scripts/thinking_study.py
+```
+
+The study evaluates 67 fixed fictional paragraphs twice, alternating the
+order of the two modes. It uses the same Qwen3 8B model, rubric, validation
+schema, temperature 0 and 4,096-token context. The enabled mode allows 3,072
+generated tokens for thinking and the verdict. The baseline allows 512.
+The script saves per-case results under the runtime directory and groups
+the 134 evaluations in one local Langfuse session with two scores per case.
+`draft_approved` records the verdict. `verdict_correct` compares it with the
+synthetic label. The expected label is withheld from the model. Langfuse
+receives the evidence, paragraph and final evaluation only, without the
+private thinking text.
+
+Set `FEEDBACK_EVALUATE_THINKING=true` in your local `.env` to enable this
+in ordinary evaluations with a compatible model. Use `false` to switch back.
+The portable default is off. The temperature sweep explicitly uses the
+original non-thinking mode. Extraction, writing, revision and the connection
+check never request thinking.
+
+B071 uses the complete evaluation input from the first revision of the
+Project Coordinator draft. We count it as acceptable because the evidence
+explicitly includes identifying a conflict between two work streams.
+It also mentions missing a scheduling conflict. The label is a judgment
+about this paragraph, not an independent assessment of the candidate.
+
+| Measure | Off | On |
+| --- | ---: | ---: |
+| Original 30 | 30 | 29 |
+| Replay 12 | 9 | 11 |
+| Additional 24 | 23 | 24 |
+| B071 | Revise | Approve |
+| Correct across all 67 | 62 | 65 |
+| Flawed approved / 36 | 1 | 0 |
+| Valid rejected / 31 | 4 | 2 |
+| Mean seconds per evaluation | 1.06 | 11.46 |
+| Total tokens | 21,285 | 50,786 |
+
+Thinking corrected B071, B156, B166 and H1b but introduced a false rejection
+on benchmark case 4. Both modes rejected B027. This was one paired local run
+on previously reviewed examples. The differences are descriptive. Only
+evaluation was timed, with a separate warm-up call excluded.

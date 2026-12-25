@@ -53,7 +53,10 @@ def main() -> int:
     )
     demo.add_argument("--ollama", action="store_true", help="Use local Ollama for the workflow")
     commands.add_parser("sanitize-samples", help="Test local Ollama on fictional interview notes")
-    commands.add_parser("benchmark", help="Score the local evaluator on fictional feedback")
+    review = commands.add_parser(
+        "benchmark", help="Score the local evaluator on fictional feedback"
+    )
+    review.add_argument("--suite", choices=["benchmark", "replay", "holdout"], default="benchmark")
     batch = commands.add_parser("batch", help="Check 200 fictional decision changes")
     batch.add_argument("--ollama", action="store_true", help="Run the full drafting workflow")
     batch.add_argument("--case", action="append", help="Run one fictional ID, repeat for more")
@@ -96,7 +99,7 @@ def main() -> int:
                     langfuse=client,
                 )
         elif args.command == "benchmark":
-            return benchmark(Path("examples/benchmark.json"), OllamaProvider(Settings()))
+            return benchmark(Path("examples") / f"{args.suite}.json", OllamaProvider(Settings()))
         elif args.command == "sanitize-samples":
             sanitize_samples(Path("examples"), OllamaProvider(Settings()))
             return 0

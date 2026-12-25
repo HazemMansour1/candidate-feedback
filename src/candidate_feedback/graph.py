@@ -92,11 +92,15 @@ class FeedbackGraph:
                         "skip": END,
                     },
                 )
+                builder.add_conditional_edges(
+                    "revise_email",
+                    lambda state: state["outcome"],
+                    {"eligible": "evaluate_email", "fallback": "neutral_fallback", "skip": END},
+                )
                 builder.add_edge("neutral_fallback", "save_draft")
                 for source, target in (
                     ("sanitize_feedback", "generate_email"),
                     ("generate_email", "evaluate_email"),
-                    ("revise_email", "evaluate_email"),
                     ("save_draft", "update_tracker"),
                 ):
                     builder.add_conditional_edges(

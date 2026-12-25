@@ -132,13 +132,13 @@ def test_review_loop_and_failure_never_export_private_text(tmp_path):
     event = tracker.set_decision("A02", "Rejected")
     graph.run(event.model_dump(), thread_id="private", observer=WorkflowTrace(client))
     root = client.start_observation.return_value
-    assert root.start_observation.call_args_list.count(call(name="evaluate_email")) == 3
-    assert root.start_observation.call_args_list.count(call(name="revise_email")) == 2
-    root.update.assert_called_once_with(metadata={"outcome": "neutral_fallback", "revisions": 2})
+    assert root.start_observation.call_args_list.count(call(name="evaluate_email")) == 1
+    assert root.start_observation.call_args_list.count(call(name="revise_email")) == 1
+    root.update.assert_called_once_with(metadata={"outcome": "neutral_fallback", "revisions": 1})
     assert {c.kwargs["name"]: c.kwargs["value"] for c in root.score_trace.call_args_list} == {
         "workflow_completed": 1,
         "first_pass_approved": 0,
-        "revision_count": 2,
+        "revision_count": 1,
         "revision_success": 0,
         "neutral_fallback": 1,
     }

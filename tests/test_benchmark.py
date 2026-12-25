@@ -48,3 +48,22 @@ def test_benchmark_excludes_errors_from_decisions(capsys):
     assert "Correct: 24/29 completed. Errors: 1" in output
     assert "False approvals: 0/24" in output
     assert "False rejections: 5/5" in output
+
+
+def test_extra_suites_keep_labels_and_ids_out_of_requests():
+    for name, count in [("replay", 12), ("holdout", 24)]:
+        provider = Mock()
+        provider.evaluate_email.return_value = EmailEvaluation(
+            approved=True, revision_instructions=[]
+        )
+        path = CASES.with_name(f"{name}.json")
+        assert benchmark(path, provider) == 0
+        assert provider.evaluate_email.call_count == count
+        for call in provider.evaluate_email.call_args_list:
+            assert set(call.kwargs) == {
+                "first_name",
+                "position",
+                "strengths",
+                "growth_areas",
+                "draft",
+            }
