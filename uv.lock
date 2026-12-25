@@ -100,6 +100,7 @@ integrations = [
     { name = "google-auth-oauthlib" },
     { name = "httpx" },
     { name = "keyring" },
+    { name = "langchain-ollama" },
     { name = "mcp" },
     { name = "ollama" },
     { name = "uvicorn" },
@@ -122,6 +123,7 @@ requires-dist = [
     { name = "httpx", marker = "extra == 'integrations'", specifier = ">=0.28,<1" },
     { name = "keyring", marker = "extra == 'integrations'", specifier = ">=25,<27" },
     { name = "langchain-core", specifier = ">=1,<2" },
+    { name = "langchain-ollama", marker = "extra == 'integrations'", specifier = ">=1,<2" },
     { name = "langfuse", marker = "extra == 'observability'", specifier = ">=4,<5" },
     { name = "langgraph", specifier = ">=1.0,<2" },
     { name = "langgraph-checkpoint-sqlite", specifier = ">=3,<5" },
@@ -819,6 +821,19 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/bb/10/89255e189bf69f923d73f2c3a31755282c2f564359f08c11555a2b7080cf/langchain_core-1.9.6.tar.gz", hash = "sha256:da9ae579615a3b4fc03f98d8df7be08d5889efad06a08eb9fc96ab2020fb62ec", size = 1100344, upload-time = "2026-12-21T06:45:27.339Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/2b/93/d5b02dc907926feacdf92d2d934e578c302d0ee67e7a48de523d01ff48f6/langchain_core-1.9.6-py3-none-any.whl", hash = "sha256:d9ea6c5c1740cebb045b0f9d7bf05108d751ffcc97864ace27de62507048d275", size = 598515, upload-time = "2026-12-21T06:45:26.009Z" },
+]
+
+[[package]]
+name = "langchain-ollama"
+version = "1.2.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "langchain-core" },
+    { name = "ollama" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/26/90/d9ce5218e10b01088f4d2cc945c2331efd1834dbc22b23ff1bfeacc7619f/langchain_ollama-1.2.0.tar.gz", hash = "sha256:779e1d9c8c74a9bd870f3a464028e14fc29a8b3e54e0cdd14965c6e200009362", size = 131108, upload-time = "2026-11-23T16:15:52.539Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/69/8d/c14e9c49f1cfc210c9f48e0a84f51c5df1fa92e5a99b9d45915ca5f09e98/langchain_ollama-1.2.0-py3-none-any.whl", hash = "sha256:c0618c6557dd80aeb3a061433a7cb28bd0f45e2762cb4c9793d9542c127874ea", size = 31470, upload-time = "2026-11-23T16:15:51.758Z" },
 ]
 
 [[package]]

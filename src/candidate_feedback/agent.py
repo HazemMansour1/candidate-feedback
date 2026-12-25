@@ -1,0 +1,81 @@
+"""Run the post-generation agent for one finalized draft."""
+
+import json
+from pathlib import Path
+
+from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
+from langgraph.graph import END, START, MessagesState, StateGraph
+from langgraph.prebuilt import ToolNode
+
+from candidate_feedback.agent_tools import DraftContext, build_agent_tools
+from candidate_feedback.settings import Settings
+
+MAX_CALLS = 8
+PROMPT = Path(__file__).with_name("prompts").joinpath("agent.txt").read_text(encoding="utf-8")
+
+
+def agent_model():
+    from langchain_ollama import ChatOllama
+
+    return ChatOllama(
+        model="qwen3:8b", base_url=str(Settings().ollama_host), temperature=0, reasoning=False
+    )
+
+
+async def run_agent(context: DraftContext, sheets, gmail, *, model=None) -> tuple[str, list[str]]:
+    """Return the verified outcome and tool names without exposing private draft data."""
+    tools = build_agent_tools(context, sheets, gmail)
+    bound = (model if model is not None else agent_model()).bind_tools(tools)
+    allowed = {tool.name for tool in tools}
+    calls = []
+    outcome = "needs_review"
+
+    async def agent(state: MessagesState):
+        reply = await bound.ainvoke(state["messages"])
+        return {"messages": [reply]}
+
+    def before_tool(state: MessagesState):
+        reply = state["messages"][-1]
+        if reply.invalid_tool_calls or len(reply.tool_calls) != 1:
+            return END
+        call = reply.tool_calls[0]
+        name = call["name"]
+        if name not in allowed or call["args"]:
+            return END
+        if name == "create_gmail_draft" and not {
+            "check_application_status",
+            "check_existing_draft",
+        }.issubset(calls):
+            return END
+        if name == "mark_draft_created" and context.status != "verified":
+            return END
+        calls.append(name)
+        return "tools"
+
+    def after_tool(state: MessagesState):
+        nonlocal outcome
+        result: ToolMessage = state["messages"][-1]
+        if result.status == "error" or context.status == "needs_review":
+            return END
+        if context.status == "completed":
+            outcome = "completed"
+            return END
+        if result.name in {"check_application_status", "check_existing_draft"}:
+            data = json.loads(result.content)
+            if "error" in data:
+                return END
+            if data.get("eligible") is False or data.get("draft_registered") is True:
+                if context.status == "ready":
+                    outcome = "skipped"
+                return END
+        return END if len(calls) >= MAX_CALLS else "agent"
+
+    graph = StateGraph(MessagesState)
+    graph.add_node("agent", agent)
+    graph.add_node("tools", ToolNode(tools, handle_tool_errors="Tool failed"))
+    graph.add_edge(START, "agent")
+    graph.add_conditional_edges("agent", before_tool, ["tools", END])
+    graph.add_conditional_edges("tools", after_tool, ["agent", END])
+    messages = [SystemMessage(PROMPT), HumanMessage("Process the current application.")]
+    await graph.compile().ainvoke({"messages": messages})
+    return outcome, calls

@@ -1,11 +1,13 @@
 """Exercise the agent boundary without touching Google."""
 
 import asyncio
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
+from langchain_core.messages import AIMessage
 
 from candidate_feedback import google_workspace as google
+from candidate_feedback.agent import run_agent
 from candidate_feedback.agent_tools import DraftContext, build_agent_tools
 from candidate_feedback.schemas import Application, DraftReceipt, EmailDraft
 
@@ -97,4 +99,69 @@ def test_moved_row_blocks_creation(run):
     )
     assert not asyncio.run(tools["check_application_status"].ainvoke({}))["eligible"]
     assert asyncio.run(tools["create_gmail_draft"].ainvoke({})) == "needs_review"
+    google.create_draft.assert_not_awaited()
+
+
+def simulate(ctx, *turns):
+    model = Mock()
+    model.bind_tools.return_value.ainvoke = AsyncMock(
+        side_effect=[
+            AIMessage(
+                content="done",
+                tool_calls=[
+                    {"name": name, "args": {}, "id": f"{i}-{j}"} for j, name in enumerate(turn)
+                ],
+            )
+            for i, turn in enumerate(turns)
+        ]
+    )
+    return asyncio.run(run_agent(ctx, "sheets", "gmail", model=model))
+
+
+CHECK = "check_application_status"
+LOOKUP = "check_existing_draft"
+CREATE = "create_gmail_draft"
+MARK = "mark_draft_created"
+
+
+def test_agent_completes_only_after_registration(run):
+    ctx, _ = run
+    assert simulate(ctx, [CHECK], [LOOKUP], [CREATE], [MARK]) == (
+        "completed",
+        [CHECK, LOOKUP, CREATE, MARK],
+    )
+    google.mark_created.assert_awaited_once()
+
+
+@pytest.mark.parametrize("turn", [[], [CREATE], [MARK], ["send_email"], [CHECK, LOOKUP]])
+def test_agent_rejects_unsupported_or_premature_actions(run, turn):
+    ctx, _ = run
+    assert simulate(ctx, turn) == ("needs_review", [])
+    google.create_draft.assert_not_awaited()
+    google.mark_created.assert_not_awaited()
+
+
+def test_agent_skips_existing_draft(run):
+    ctx, _ = run
+    google.check_existing_draft.return_value = "existing"
+    assert simulate(ctx, [CHECK], [LOOKUP]) == ("skipped", [CHECK, LOOKUP])
+    google.create_draft.assert_not_awaited()
+
+
+def test_agent_stops_at_limit(run):
+    ctx, _ = run
+    assert simulate(ctx, *([[CHECK]] * 8)) == ("needs_review", [CHECK] * 8)
+
+
+def test_agent_stops_on_uncertain_creation(run):
+    ctx, _ = run
+    google.verify_draft.side_effect = TimeoutError()
+    assert simulate(ctx, [CHECK], [LOOKUP], [CREATE]) == ("needs_review", [CHECK, LOOKUP, CREATE])
+    google.mark_created.assert_not_awaited()
+
+
+def test_agent_lookup_failure_is_not_a_skip(run):
+    ctx, _ = run
+    google.check_existing_draft.side_effect = TimeoutError()
+    assert simulate(ctx, [LOOKUP]) == ("needs_review", [LOOKUP])
     google.create_draft.assert_not_awaited()
