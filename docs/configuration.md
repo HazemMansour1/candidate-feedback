@@ -31,19 +31,21 @@ without contacting the configured services.
   for reproducible development. Use `uv run --no-sync` after installation to
   keep the current environment unchanged.
 
-## Choose a provider for each step
+## Choose a provider
 
-Use `qwen` for Ollama or `gemini` for Google AI Studio. All five default to
-`qwen`. For example, to have Gemini review Qwen drafts, edit the existing
-entries in the project-root `.env` and restart the command or webhook.
+Set `FEEDBACK_PROVIDER=qwen` (default, local Ollama) or `FEEDBACK_PROVIDER=gemini`
+(Google AI Studio, requires `GEMINI_API_KEY`). This covers sanitization, writing,
+evaluation, revision and the draft agent. Restart the webhook after changes.
+
+A step setting always overrides the global choice. Existing configurations
+keep working. For a single provider, remove or comment out all five step
+settings shown in `.env.example`. For a hybrid setup with Gemini writing and
+revising and Qwen handling the other three steps, use these settings:
 
 ```dotenv
-FEEDBACK_SANITIZE_PROVIDER=qwen
-FEEDBACK_GENERATE_PROVIDER=qwen
-FEEDBACK_EVALUATE_PROVIDER=gemini
-FEEDBACK_REVISE_PROVIDER=qwen
-FEEDBACK_AGENT_PROVIDER=qwen
-FEEDBACK_GEMINI_MODEL=gemini-3.1-flash-lite
+FEEDBACK_PROVIDER=qwen
+FEEDBACK_GENERATE_PROVIDER=gemini
+FEEDBACK_REVISE_PROVIDER=gemini
 ```
 
 **Privacy.** Use fictional inputs for cloud tests. Gemini receives the input
