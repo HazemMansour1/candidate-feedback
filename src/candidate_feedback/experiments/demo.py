@@ -6,14 +6,14 @@ from time import perf_counter
 
 from pydantic import TypeAdapter
 
-from candidate_feedback.drafts.local import LocalDraftStore
-from candidate_feedback.graph import FeedbackGraph
-from candidate_feedback.metrics import WorkflowMetrics
+from candidate_feedback.local.drafts import LocalDraftStore
+from candidate_feedback.local.tracker import InMemoryTracker
+from candidate_feedback.observability.metrics import WorkflowMetrics
+from candidate_feedback.observability.tracing import WorkflowTrace
 from candidate_feedback.providers.ollama import OllamaProvider
 from candidate_feedback.providers.replay import ReplayProvider
 from candidate_feedback.schemas import Application, EmailDraft
-from candidate_feedback.tracing import WorkflowTrace
-from candidate_feedback.trackers.memory import InMemoryTracker
+from candidate_feedback.workflow.graph import FeedbackGraph
 
 # These are the five edits HR makes in the example, independent of the model outputs.
 REJECT_IDS = {"A02", "A03", "A04", "A05", "A08"}
@@ -111,7 +111,8 @@ def preview_demo(
     drafts = LocalDraftStore(drafts_dir)
     graph = FeedbackGraph(tracker=tracker, provider=provider, drafts=drafts)
     if diagram:
-        Path("workflow.png").write_bytes(graph._graph.get_graph().draw_mermaid_png())
+        Path("docs").mkdir(exist_ok=True)
+        Path("docs/workflow.png").write_bytes(graph._graph.get_graph().draw_mermaid_png())
     metrics = WorkflowMetrics(received=len(applications))
     mode = ollama.model if ollama else "Offline demo"
     print(f"LangGraph | {mode} | Fictional applications and local drafts", flush=True)

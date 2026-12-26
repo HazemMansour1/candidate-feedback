@@ -8,8 +8,8 @@ from random import Random
 from time import perf_counter
 from uuid import uuid4
 
-from candidate_feedback.drafting import compose_draft
-from candidate_feedback.metrics import WorkflowMetrics
+from candidate_feedback.experiments.benchmark import benchmark_input
+from candidate_feedback.observability.metrics import WorkflowMetrics
 from candidate_feedback.providers.ollama import OllamaProvider
 from candidate_feedback.settings import Settings
 
@@ -21,16 +21,7 @@ def run():
     for suite in ("benchmark", "replay", "holdout"):
         rows = json.loads(Path(f"examples/{suite}.json").read_text(encoding="utf-8"))
         for i, case in enumerate(rows, 1):
-            identity = dict(first_name=case.get("first_name", "Sam"), position=case["position"])
-            draft = compose_draft(**identity, strengths=[], growth_areas=[case["feedback"]])
-            if draft.email_body.split("\n\n")[3] != case["feedback"]:
-                raise ValueError("Benchmark must preserve the feedback paragraph")
-            inputs = dict(
-                **identity,
-                strengths=case["strengths"],
-                growth_areas=case["growth_areas"],
-                draft=draft,
-            )
+            inputs = benchmark_input(case)
             cases.append((suite, case.get("id", str(i)), case["expected_approved"], inputs))
 
     settings = Settings()

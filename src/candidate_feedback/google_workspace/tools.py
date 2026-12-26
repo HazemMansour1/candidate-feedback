@@ -5,7 +5,7 @@ from typing import Literal
 
 from langchain_core.tools import BaseTool, tool
 
-from candidate_feedback import google_workspace as google
+from candidate_feedback.google_workspace import operations as google
 from candidate_feedback.schemas import Application, DraftReceipt, EmailDraft
 
 

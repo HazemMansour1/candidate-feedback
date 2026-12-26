@@ -1,16 +1,16 @@
 """Run the shared feedback graph on a single Google Sheets application."""
 
-from candidate_feedback.agent import run_agent
-from candidate_feedback.agent_tools import DraftContext
-from candidate_feedback.google_mcp import SERVERS, access_token, connect
-from candidate_feedback.google_workspace import find_application
-from candidate_feedback.graph import FeedbackGraph
+from candidate_feedback.google_workspace.agent import run_agent
+from candidate_feedback.google_workspace.mcp import SERVERS, access_token, connect
+from candidate_feedback.google_workspace.operations import find_application
+from candidate_feedback.google_workspace.tools import DraftContext
+from candidate_feedback.local.tracker import InMemoryTracker
 from candidate_feedback.providers import FeedbackProvider
 from candidate_feedback.providers.ollama import OllamaProvider
 from candidate_feedback.schemas import Decision
 from candidate_feedback.settings import Settings
-from candidate_feedback.state import FeedbackState
-from candidate_feedback.trackers.memory import InMemoryTracker
+from candidate_feedback.workflow.graph import FeedbackGraph
+from candidate_feedback.workflow.state import FeedbackState
 
 
 async def run_google(

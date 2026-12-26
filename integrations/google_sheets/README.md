@@ -1,27 +1,27 @@
-# Google Sheets event boundary
+# Google Sheets trigger
 
-This directory is reserved for the Apps Script trigger. Step 1 runs entirely
-from synthetic events. It has no connection to a Google account.
+The [Apps Script](Code.gs) watches **Applications**. An installable edit trigger
+calls `handleDecisionEdit` when a recruiter changes a single cell in column E
+to **Rejected**. Header edits, bulk edits and repeat rejections are ignored.
 
-For the planned **Applications** tab, one row represents one application.
-Use the application ID as the lookup key even if someone sorts the tracker.
+The first row must match [the tracker headers](../../src/candidate_feedback/google_workspace/operations.py) in this order.
 
-| Column | Header | Use |
+| Column | Header | Purpose |
 | --- | --- | --- |
-| A | Application ID | Stable key for the tracker |
-| B–C | First name, Position | Personalization after eligibility |
-| D | Decision | A change to Rejected starts processing |
-| E | Feedback status | Skip if work is underway, held, drafted or sent |
-| F | Next step | Formula owned by the sheet |
-| G–H | Interview notes, Email | Private source fields, excluded from edit events |
-| I | Gmail draft | Existing draft link prevents a new draft |
-| J | Last updated | Agent writeback time |
+| A | Application ID | Unique per application, even if a person applies twice |
+| B | First Name | Greeting |
+| C | Email | Gmail draft recipient |
+| D | Position | Role under review |
+| E | Decision | Recruiter changes this to Rejected |
+| F | Interview Notes | Evidence for the local model |
+| G | Feedback Status | Starts as Not started and becomes Draft created |
+| H | Draft ID | Starts empty and stores the verified Gmail draft ID |
 
-The future trigger will notify FastAPI of changed IDs. A worker will read the
-latest values over Sheets MCP and compare them with the prior decision.
-For multi-row edits, inspect each affected application. Start by capturing
-a baseline so historical rows do not trigger unexpected drafts.
+Set `WEBHOOK_URL` and `WEBHOOK_TOKEN` in the bound script's private properties.
+The current script expects a Cloudflare Quick Tunnel URL ending in
+`/webhooks/rejection`. Update the URL if the tunnel restarts.
 
-The files in [examples](../../examples/) represent the **normalized input**
-after that read. They are not webhook payloads. The worker will also need a
-durable claim per application and a final decision check before Gmail access.
+The [FastAPI receiver](../../src/candidate_feedback/webhook.py) reads the application
+ID and previous and current decisions. The workflow reads the latest row via
+MCP. The agent checks the registered draft by application ID, verifies the Gmail
+draft, then updates G and H. HR reviews every message in Gmail.

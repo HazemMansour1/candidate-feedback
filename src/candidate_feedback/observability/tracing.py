@@ -8,8 +8,8 @@ from pathlib import Path
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.runnables.config import ensure_config
 
-from candidate_feedback.metrics import application_scores
-from candidate_feedback.state import RunContext
+from candidate_feedback.observability.metrics import application_scores
+from candidate_feedback.workflow.state import RunContext
 
 
 @contextmanager

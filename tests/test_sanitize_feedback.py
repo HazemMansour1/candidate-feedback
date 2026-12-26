@@ -5,10 +5,10 @@ import pytest
 from langgraph.checkpoint.sqlite import SqliteSaver
 from pydantic import ValidationError
 
-from candidate_feedback.demo import load_applications
-from candidate_feedback.graph import FeedbackGraph
+from candidate_feedback.experiments.demo import load_applications
+from candidate_feedback.local.tracker import InMemoryTracker
 from candidate_feedback.providers.replay import ReplayProvider
-from candidate_feedback.trackers.memory import InMemoryTracker
+from candidate_feedback.workflow.graph import FeedbackGraph
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
@@ -99,8 +99,8 @@ def test_missing_sample_stops_the_graph(tmp_path, tracker):
 def test_invalid_sample_does_not_leak_into_checkpoints(tmp_path, tracker):
     path = tmp_path / "feedback.json"
     path.write_text(
-        '{"A08":{"safe_strengths":["private remark"],"safe_growth_areas":[],'
-        '"flagged_notes_removed":["private remark"]}}',
+        '{"A08":{"feedback":{"safe_strengths":["private remark"],"safe_growth_areas":[],'
+        '"flagged_notes_removed":["private remark"]}}}',
         encoding="utf-8",
     )
     event = tracker.set_decision("A08", "Rejected")

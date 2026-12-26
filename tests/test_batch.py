@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from candidate_feedback.batch import check_feedback, load_cases, run_batch
+from candidate_feedback.experiments.batch import check_feedback, load_cases, run_batch
 from candidate_feedback.providers.ollama import OllamaProvider
 from candidate_feedback.schemas import SanitizedFeedback
 from candidate_feedback.settings import Settings

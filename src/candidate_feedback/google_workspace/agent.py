@@ -7,11 +7,10 @@ from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode
 
-from candidate_feedback.agent_tools import DraftContext, build_agent_tools
+from candidate_feedback.google_workspace.tools import DraftContext, build_agent_tools
 from candidate_feedback.settings import Settings
 
-MAX_CALLS = 8
-PROMPT = Path(__file__).with_name("prompts").joinpath("agent.txt").read_text(encoding="utf-8")
+PROMPT = (Path(__file__).resolve().parents[1] / "prompts" / "agent.txt").read_text(encoding="utf-8")
 
 
 def agent_model():
@@ -26,7 +25,7 @@ async def run_agent(context: DraftContext, sheets, gmail, *, model=None) -> tupl
     """Return the verified outcome and tool names without exposing private draft data."""
     tools = build_agent_tools(context, sheets, gmail)
     bound = (model if model is not None else agent_model()).bind_tools(tools)
-    allowed = {tool.name for tool in tools}
+    sequence = [tool.name for tool in tools]
     calls = []
     outcome = "needs_review"
 
@@ -40,12 +39,8 @@ async def run_agent(context: DraftContext, sheets, gmail, *, model=None) -> tupl
             return END
         call = reply.tool_calls[0]
         name = call["name"]
-        if name not in allowed or call["args"]:
-            return END
-        if name == "create_gmail_draft" and not {
-            "check_application_status",
-            "check_existing_draft",
-        }.issubset(calls):
+        # Only the next step can run. Stop on retries or out-of-order requests.
+        if call["args"] or name != sequence[len(calls)]:
             return END
         if name == "mark_draft_created" and context.status != "verified":
             return END
@@ -68,7 +63,7 @@ async def run_agent(context: DraftContext, sheets, gmail, *, model=None) -> tupl
                 if context.status == "ready":
                     outcome = "skipped"
                 return END
-        return END if len(calls) >= MAX_CALLS else "agent"
+        return END if len(calls) >= len(sequence) else "agent"
 
     graph = StateGraph(MessagesState)
     graph.add_node("agent", agent)

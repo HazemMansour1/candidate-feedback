@@ -1,21 +1,62 @@
 # Candidate Feedback
 
-**Work in progress**
+**Work in progress** · [Local setup](docs/configuration.md) · [Google Sheets](integrations/google_sheets/README.md) · [Experiments](docs/prompt-study.md)
 
-I'm building an open-source AI assistant to help recruiters give candidates
-personalized, constructive feedback after an interview.
+I'm building an open-source assistant for recruiters. When a recruiter marks
+an application **Rejected** in Google Sheets, the assistant filters the interview
+notes, writes and reviews feedback, and prepares a Gmail draft. A recruiter edits
+and sends it. The assistant has no send action.
 
-When a recruiter marks an application as **Rejected** in Google Sheets, the
-assistant will turn the interview notes into a Gmail draft. It will highlight
-specific strengths and areas for improvement and filter out personal or biased
-remarks. The recruiter will review every draft and decide what to edit and
-whether to send the email.
+## Try it offline
 
-I'm using Python and LangGraph to coordinate the workflow, Ollama to run the
-AI model locally, and MCP to connect Google Sheets and Gmail.
+From the project root, run these commands with [uv](https://docs.astral.sh/uv/).
 
-I'll update this README with setup instructions, usage examples, and a demo
-once I finish the project.
+```sh
+uv sync --locked
+uv run --no-sync candidate-feedback demo
+```
+
+The demo uses fictional data and saved model responses. Open the five unsent
+emails in `runs/drafts/`. No model download or Google account is needed.
+
+## Where to start reading
+
+Follow one application from [the webhook](src/candidate_feedback/webhook.py)
+to the [Google Workspace workflow](src/candidate_feedback/google_workspace/workflow.py).
+Read [graph.py](src/candidate_feedback/workflow/graph.py) for the order of operations,
+then [nodes.py](src/candidate_feedback/workflow/nodes.py) for what each step does.
+
+| Inside [src/candidate_feedback](src/candidate_feedback/) | Responsibility |
+| --- | --- |
+| `cli.py`, `webhook.py` | Terminal commands and incoming rejection events |
+| `settings.py`, `schemas.py` | Local configuration and Pydantic data contracts |
+| [workflow/](src/candidate_feedback/workflow/) | LangGraph, state, revisions, fallback and email formatting |
+| [providers/](src/candidate_feedback/providers/) | Ollama, offline replay and the optional Gemini key check |
+| [prompts/](src/candidate_feedback/prompts/) | Instructions, examples and the shared fallback |
+| [google_workspace/](src/candidate_feedback/google_workspace/) | OAuth, MCP, Sheets and Gmail operations, restricted draft agent |
+| [local/](src/candidate_feedback/local/) | In-memory tracker and local draft files |
+| [observability/](src/candidate_feedback/observability/) | Metrics and optional [Langfuse](integrations/langfuse/README.md) traces |
+| [experiments/](src/candidate_feedback/experiments/) | Demos and benchmarks using [fictional inputs](examples/) |
+
+## Which prompts run?
+
+The live workflow, previews and model benchmarks share one [prompt folder](src/candidate_feedback/prompts/).
+The offline demo replays prepared examples without calling a model.
+
+| File | Purpose |
+| --- | --- |
+| [sanitize.txt](src/candidate_feedback/prompts/sanitize.txt) | Separate job-related evidence from unsafe notes |
+| [compose.txt](src/candidate_feedback/prompts/compose.txt) | Write the subject and 3–4 paragraphs using one relevant example |
+| [evaluate.txt](src/candidate_feedback/prompts/evaluate.txt) | Check the full email for material problems |
+| [revise.txt](src/candidate_feedback/prompts/revise.txt) | Repair specific problems before a fresh review |
+| [agent.txt](src/candidate_feedback/prompts/agent.txt) | Guide the four restricted Google tools |
+| [neutral.txt](src/candidate_feedback/prompts/neutral.txt) | Provide a static email when evidence is missing or revisions fail |
+
+Python supplies the greeting and signature. The writer, reviewer and reviser
+receive the role and sanitized observations. The name, address, raw notes and
+flagged text stay out of their inputs.
+
+I'll update the documentation as the project develops.
 
 ## License
 

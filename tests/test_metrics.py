@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from candidate_feedback.demo import preview_demo
-from candidate_feedback.metrics import WorkflowMetrics, application_scores
+from candidate_feedback.experiments.demo import preview_demo
+from candidate_feedback.observability.metrics import WorkflowMetrics, application_scores
 from candidate_feedback.providers.ollama import OllamaProvider
 from candidate_feedback.settings import Settings
 

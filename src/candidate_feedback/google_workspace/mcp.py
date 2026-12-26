@@ -3,7 +3,7 @@
 import asyncio
 from contextlib import asynccontextmanager
 
-from candidate_feedback.google_auth import access_token
+from candidate_feedback.google_workspace.auth import access_token
 
 SERVERS = {
     "Gmail": "https://gmailmcp.googleapis.com/mcp/v1self",

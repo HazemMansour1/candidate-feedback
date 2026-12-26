@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from candidate_feedback import google_workflow as workflow
+from candidate_feedback.google_workspace import workflow as workflow
 from candidate_feedback.schemas import Application, EmailDraft, EmailEvaluation, SanitizedFeedback
 
 

@@ -6,9 +6,9 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from langchain_core.messages import AIMessage
 
-from candidate_feedback import google_workspace as google
-from candidate_feedback.agent import run_agent
-from candidate_feedback.agent_tools import DraftContext, build_agent_tools
+from candidate_feedback.google_workspace import operations as google
+from candidate_feedback.google_workspace.agent import run_agent
+from candidate_feedback.google_workspace.tools import DraftContext, build_agent_tools
 from candidate_feedback.schemas import Application, DraftReceipt, EmailDraft
 
 
@@ -133,7 +133,7 @@ def test_agent_completes_only_after_registration(run):
     google.mark_created.assert_awaited_once()
 
 
-@pytest.mark.parametrize("turn", [[], [CREATE], [MARK], ["send_email"], [CHECK, LOOKUP]])
+@pytest.mark.parametrize("turn", [[], [LOOKUP], [CREATE], [MARK], ["send_email"], [CHECK, LOOKUP]])
 def test_agent_rejects_unsupported_or_premature_actions(run, turn):
     ctx, _ = run
     assert simulate(ctx, turn) == ("needs_review", [])
@@ -148,9 +148,10 @@ def test_agent_skips_existing_draft(run):
     google.create_draft.assert_not_awaited()
 
 
-def test_agent_stops_at_limit(run):
+def test_agent_stops_before_repeating_a_successful_call(run):
     ctx, _ = run
-    assert simulate(ctx, *([[CHECK]] * 8)) == ("needs_review", [CHECK] * 8)
+    assert simulate(ctx, [CHECK], [CHECK]) == ("needs_review", [CHECK])
+    google.read_application.assert_awaited_once()
 
 
 def test_agent_stops_on_uncertain_creation(run):
@@ -163,5 +164,5 @@ def test_agent_stops_on_uncertain_creation(run):
 def test_agent_lookup_failure_is_not_a_skip(run):
     ctx, _ = run
     google.check_existing_draft.side_effect = TimeoutError()
-    assert simulate(ctx, [LOOKUP]) == ("needs_review", [LOOKUP])
+    assert simulate(ctx, [CHECK], [LOOKUP]) == ("needs_review", [CHECK, LOOKUP])
     google.create_draft.assert_not_awaited()

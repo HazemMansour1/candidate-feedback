@@ -10,15 +10,15 @@ import pytest
 from langgraph.checkpoint.sqlite import SqliteSaver
 
 from candidate_feedback.cli import main
-from candidate_feedback.demo import load_applications
-from candidate_feedback.drafting import DECISION, editable_feedback
-from candidate_feedback.drafts.local import LocalDraftStore
-from candidate_feedback.graph import FeedbackGraph
+from candidate_feedback.experiments.demo import load_applications
+from candidate_feedback.local.drafts import LocalDraftStore
+from candidate_feedback.local.tracker import InMemoryTracker
+from candidate_feedback.observability.tracing import WorkflowTrace
 from candidate_feedback.providers.ollama import PROMPTS, OllamaProvider
 from candidate_feedback.schemas import EmailDraft, EmailEvaluation, SanitizedFeedback
 from candidate_feedback.settings import Settings
-from candidate_feedback.tracing import WorkflowTrace
-from candidate_feedback.trackers.memory import InMemoryTracker
+from candidate_feedback.workflow.drafting import editable_email
+from candidate_feedback.workflow.graph import FeedbackGraph
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
@@ -59,14 +59,18 @@ def test_check_uses_local_qwen_and_anonymous_prompt(settings, client, monkeypatc
     assert request["stream"] is False
 
 
-def sample_feedback(case):
-    return editable_feedback(
-        EmailDraft(**case["draft"]),
-        case["first_name"],
-        case["position"],
-        bool(case["strengths"]),
-        bool(case["growth_areas"]),
-    )
+DECISION = "We're sorry to share that we've decided not to move forward with your application."
+
+
+def sample_email(case):
+    return editable_email(EmailDraft(**case["draft"]), case["first_name"]).model_dump()
+
+
+def response_email(text, position="Data Analyst"):
+    return {
+        "subject": f"Update on your {position} interview",
+        "body": [f"Thank you for your time. {text}", DECISION, "We wish you all the best."],
+    }
 
 
 def test_evaluation_blinds_the_reviewer_to_expected_answers(settings, client, monkeypatch, capsys):
@@ -86,11 +90,10 @@ def test_evaluation_blinds_the_reviewer_to_expected_answers(settings, client, mo
         system, user = call.kwargs["messages"]
         assert system["role"] == "system" and user["role"] == "user"
         assert json.loads(user["content"]) == {
-            "first_name": case["first_name"],
             "position": case["position"],
             "strengths": case["strengths"],
             "growth_areas": case["growth_areas"],
-            "feedback": sample_feedback(case),
+            "draft": sample_email(case),
         }
     assert not list(Path.cwd().rglob("*.eml"))
 
@@ -101,10 +104,7 @@ def test_revision_samples_stop_after_one_attempt(settings, client, monkeypatch, 
     Path("examples/evaluations.json").write_text(json.dumps(cases), encoding="utf-8")
     good = {"approved": True, "revision_instructions": []}
     bad = {"approved": False, "revision_instructions": ["Remove the leadership claim."]}
-    edit = {
-        "recognition": "We appreciated your SQL skills.",
-        "guidance": "Building data validation skills could help you produce reliable reports.",
-    }
+    edit = response_email("We appreciated your SQL skills.")
     client.chat.side_effect = [chat_response(reply) for reply in (good, bad, edit, bad)]
     monkeypatch.setattr(sys, "argv", ["candidate-feedback", "revise-samples"])
     assert main() == 0
@@ -113,17 +113,17 @@ def test_revision_samples_stop_after_one_attempt(settings, client, monkeypatch, 
     assert "Second review: REVISE" in output
     _, first, revision, second = client.chat.call_args_list
     original = json.loads(first.kwargs["messages"][1]["content"])
-    assert original.pop("feedback") == sample_feedback(cases[1])
+    assert original.pop("draft") == sample_email(cases[1])
     assert json.loads(revision.kwargs["messages"][1]["content"]) == {
         **original,
-        "feedback": sample_feedback(cases[1]),
+        "draft": sample_email(cases[1]),
         "revision_instructions": bad["revision_instructions"],
     }
     reviewed = json.loads(second.kwargs["messages"][1]["content"])
     assert "leadership" not in str(reviewed)
     assert "revision_instructions" not in reviewed
-    assert reviewed["feedback"] == f"{edit['recognition']} {edit['guidance']}"
-    assert output.index(edit["recognition"]) < output.rindex(DECISION)
+    assert reviewed["draft"] == edit
+    assert output.index(edit["body"][0]) < output.rindex(DECISION)
     assert not list(Path.cwd().rglob("*.eml"))
 
 
@@ -144,13 +144,10 @@ def test_revision_skips_approved_or_empty_evidence(settings, monkeypatch):
 @pytest.mark.parametrize(
     "has_strength,has_growth", [(True, True), (True, False), (False, True), (False, False)]
 )
-def test_revision_orders_only_supported_feedback(settings, client, has_strength, has_growth):
-    client.chat.return_value.message.content = json.dumps(
-        {
-            "recognition": "We appreciated your clear communication.",
-            "guidance": "Developing your listening skills could help you understand customers.",
-        }
-    )
+def test_rebuild_broken_draft_uses_only_available_evidence(
+    settings, client, has_strength, has_growth
+):
+    client.chat.return_value = chat_response(response_email("Thanks.", "Support Specialist"))
     draft = EmailDraft(
         email_subject="Your Support Specialist application",
         email_body="Another applicant had more experience.",
@@ -163,11 +160,15 @@ def test_revision_orders_only_supported_feedback(settings, client, has_strength,
         draft=draft,
         evaluation=EmailEvaluation(approved=False, revision_instructions=["Remove the reason."]),
     )
-    before, after = revised.email_body.split("not to move forward")
-    assert ("clear communication" in before) == has_strength
-    assert "clear communication" not in after
-    assert ("listening skills" in after) == has_growth
-    assert "build on that strength" not in revised.email_body
+    if has_strength or has_growth:
+        system, user = client.chat.call_args.kwargs["messages"]
+        data = json.loads(user["content"])
+        assert system["content"].startswith(
+            (PROMPTS / "compose.txt").read_text(encoding="utf8").split("\n")[0]
+        )
+        assert bool(data["strengths"]) == has_strength
+        assert bool(data["growth_areas"]) == has_growth
+        assert "draft" not in data
     assert "another applicant" not in revised.email_body.lower()
     assert client.chat.call_count == int(has_strength or has_growth)
 
@@ -372,12 +373,8 @@ def omar_responses(client):
             "flagged_notes_removed": ["Too quiet for our team."],
         }
     )
-    draft = MagicMock()
-    draft.message.content = json.dumps(
-        {
-            "recognition": "We appreciated your ability to resolve data quality issues.",
-            "guidance": "",
-        }
+    draft = chat_response(
+        response_email("We appreciated your ability to resolve data quality issues.")
     )
     approved = MagicMock()
     approved.message.content = '{"approved":true,"revision_instructions":[]}'
@@ -399,21 +396,16 @@ def test_reviewer_and_reviser_only_receive_editable_text(settings, client):
     )
     client.chat.side_effect = [
         chat_response({"approved": False, "revision_instructions": ["Use a clearer skill."]}),
-        chat_response({"recognition": "We appreciated your data quality skills.", "guidance": ""}),
+        chat_response(response_email("We appreciated your data quality skills.")),
     ]
     review = provider.evaluate_email(**inputs)
     revised = provider.revise_email(**inputs, evaluation=review)
     assert "We hope you continue" not in revised.email_body
     for request in client.chat.call_args_list:
         payload = json.loads(request.kwargs["messages"][1]["content"])
-        assert (
-            payload["feedback"]
-            == "We appreciated your ability to spot and resolve data quality issues."
-        )
-        assert "draft" not in payload
-    assert (
-        "Only praise is allowed" in client.chat.call_args_list[0].kwargs["messages"][0]["content"]
-    )
+        assert payload["draft"]["body"] == BODY.split("\n\n")[1:-1]
+        assert "first_name" not in payload
+        assert "feedback" not in payload
 
 
 @pytest.mark.parametrize("detailed", [False, True])
@@ -440,7 +432,7 @@ def test_generations_match_real_requests(settings, omar_responses, tmp_path, det
     assert response["usage_details"] == {"input": 42, "output": 10}
     assert generation.end.call_count == 3
     if detailed:
-        assert "[Candidate]" in str(request["input"])
+        assert "data quality issues" in str(request["input"])
         assert "approved" in response["output"]
     else:
         assert request["input"] is None and response["output"] is None
@@ -473,7 +465,7 @@ def test_graph_keeps_flagged_text_out_of_writing_request(
 ):
     Path("examples").mkdir()
     shutil.copy(EXAMPLES / "applications.json", "examples")
-    monkeypatch.setattr("candidate_feedback.demo.REJECT_IDS", {"A08"})
+    monkeypatch.setattr("candidate_feedback.experiments.demo.REJECT_IDS", {"A08"})
     monkeypatch.setattr(sys, "argv", ["candidate-feedback", *command])
 
     assert main() == 0
@@ -483,11 +475,10 @@ def test_graph_keeps_flagged_text_out_of_writing_request(
     assert json.loads(extraction.kwargs["messages"][1]["content"]) == {
         "interview_notes": load_applications(EXAMPLES / "applications.json")["A08"].interview_notes
     }
-    assert set(writing.kwargs["format"]["required"]) == {"recognition", "guidance"}
+    assert set(writing.kwargs["format"]["required"]) == {"subject", "body"}
     system, user = writing.kwargs["messages"]
     assert "Too quiet" not in system["content"]
     assert json.loads(user["content"]) == {
-        "first_name": "Omar",
         "position": "Data Analyst",
         "strengths": ["Found a duplicate join key and corrected the totals."],
         "growth_areas": [],
@@ -506,19 +497,19 @@ def test_demo_reviews_revisions_before_writing_the_file(
     """Run the CLI through the real graph and file store with scripted Ollama replies."""
     Path("examples").mkdir()
     shutil.copy(EXAMPLES / "applications.json", "examples")
-    monkeypatch.setattr("candidate_feedback.demo.REJECT_IDS", {"A08"})
+    monkeypatch.setattr("candidate_feedback.experiments.demo.REJECT_IDS", {"A08"})
     monkeypatch.setattr(sys, "argv", ["candidate-feedback", "demo", "--ollama"])
 
     reject = {"approved": False, "revision_instructions": ["Remove unsupported praise."]}
     approve = {"approved": True, "revision_instructions": []}
-    revised = {"recognition": "We appreciated your data quality skills.", "guidance": ""}
+    revised = response_email("We appreciated your data quality skills.")
     replies = [
         {
             "safe_strengths": ["Found a duplicate join key and corrected the totals."],
             "safe_growth_areas": [],
             "flagged_notes_removed": ["Too quiet for our team."],
         },
-        {"recognition": "We appreciated your negotiation skills.", "guidance": ""},
+        response_email("We appreciated your negotiation skills."),
         reject,
         revised,
         approve if approve_revision else reject,
@@ -622,32 +613,25 @@ def test_reversal_during_extraction_skips_writing(settings, client, tmp_path):
         ([], ["Did not discuss cache invalidation."]),
     ],
 )
-def test_writer_sends_compose_prompt_unchanged(settings, client, strengths, growth_areas):
+def test_writer_sends_only_relevant_example(settings, client, strengths, growth_areas):
     data = {
         "first_name": "Omar",
         "position": "Data Analyst",
         "strengths": strengths,
         "growth_areas": growth_areas,
     }
-    client.chat.return_value.message.content = json.dumps(
-        {
-            "recognition": "You explained caching clearly." if strengths else "",
-            "guidance": "Data consistency skills could help improve reliability."
-            if growth_areas
-            else "",
-        }
-    )
+    email = response_email("Thank you for your work.")
+    client.chat.return_value = chat_response(email)
     draft = OllamaProvider(settings).generate_email(**data)
-    greeting, opening, decision, closing, signature = draft.email_body.split("\n\n")
-    assert greeting == "Hi Omar," and "Data Analyst" in opening
-    assert "not to move forward" in decision
-    assert ("explained caching" in opening) == bool(strengths)
-    assert ("Data consistency" in decision) == bool(growth_areas)
-    assert "best" in closing
-    assert signature == "Warm regards,\nThe Recruiting Team"
+    assert editable_email(draft, "Omar").model_dump() == email
     system, user = client.chat.call_args.kwargs["messages"]
-    assert system["content"] == (PROMPTS / "compose.txt").read_text(encoding="utf-8")
-    assert json.loads(user["content"]) == data
+    scenario = (
+        "Both" if strengths and growth_areas else "Strengths only" if strengths else "Growth only"
+    )
+    sections = (PROMPTS / "compose.txt").read_text(encoding="utf8").split("\n---\n")
+    expected = next(part for part in sections[1:] if part.startswith(scenario + "\n"))
+    assert system["content"] == sections[0] + "\n\n" + expected
+    assert json.loads(user["content"]) == {k: v for k, v in data.items() if k != "first_name"}
 
 
 def test_no_observations_use_neutral_draft_without_ollama(settings, monkeypatch):
@@ -659,12 +643,6 @@ def test_no_observations_use_neutral_draft_without_ollama(settings, monkeypatch)
     assert "Support Specialist" in draft.email_body
     assert "We're sorry we couldn't give you better news." in draft.email_body
     assert draft.email_body.endswith("Warm regards,\nThe Recruiting Team")
-    assert (
-        OllamaProvider(settings).generate_full_email(
-            first_name="Eli", position="Support Specialist", strengths=[], growth_areas=[]
-        )
-        == draft
-    )
     assert "wish you all the best" in draft.email_body
 
 
@@ -672,10 +650,8 @@ def test_no_observations_use_neutral_draft_without_ollama(settings, monkeypatch)
     "body",
     [
         BODY.replace("Hi Omar", "Hi Eli"),
-        BODY.replace("Data Analyst", "QA Engineer"),
-        BODY.replace("not to move forward", "to move forward"),
         BODY.removesuffix("Warm regards,\nThe Recruiting Team"),
-        BODY.replace("role. We", "role.\n\nWe"),
+        BODY.replace("\n\n", " ", 2),
     ],
 )
 def test_invalid_layout_requests_revision_without_model(settings, client, body):
@@ -690,35 +666,33 @@ def test_invalid_layout_requests_revision_without_model(settings, client, body):
     client.chat.assert_not_called()
 
 
-@pytest.mark.parametrize("marker", ["[placeholder]", "...", "other candidates"])
-def test_invalid_feedback_is_rejected(settings, client, marker):
-    client.chat.return_value.message.content = json.dumps(
-        {"recognition": f"We appreciated {marker}.", "guidance": ""}
-    )
-    with pytest.raises(RuntimeError, match="failed the email checks"):
-        OllamaProvider(settings).generate_email(
-            first_name="Omar",
-            position="Data Analyst",
-            strengths=["Found a duplicate join key."],
-            growth_areas=[],
-        )
-
-
-def test_growth_only_drops_invented_praise(settings, client):
-    client.chat.return_value.message.content = json.dumps(
-        {
-            "recognition": "Excellent leadership.",
-            "guidance": "Data validation skills can help improve reliability.",
-        }
-    )
-    draft = OllamaProvider(settings).generate_email(
+@pytest.mark.parametrize("marker", ["[placeholder]", "other candidates", "not moving forward"])
+def test_draft_content_goes_to_full_reviewer(settings, client, marker):
+    provider = OllamaProvider(settings)
+    inputs = dict(
         first_name="Omar",
         position="Data Analyst",
-        strengths=[],
-        growth_areas=["Forgot to check for duplicate rows."],
+        strengths=["Identified an issue."],
+        growth_areas=[],
     )
-    assert "leadership" not in draft.email_body
-    assert "Data validation" in draft.email_body
+    client.chat.side_effect = [
+        chat_response(response_email(marker)),
+        chat_response({"approved": False, "revision_instructions": ["Fix this sentence."]}),
+    ]
+    draft = provider.generate_email(**inputs)
+    assert not provider.evaluate_email(**inputs, draft=draft).approved
+    assert marker in client.chat.call_args.kwargs["messages"][1]["content"]
+
+
+def test_only_six_prompts_are_shipped():
+    assert {p.relative_to(PROMPTS).as_posix() for p in PROMPTS.rglob("*.txt")} == {
+        "compose.txt",
+        "evaluate.txt",
+        "revise.txt",
+        "agent.txt",
+        "sanitize.txt",
+        "neutral.txt",
+    }
 
 
 def test_reframe_personal_only_uses_neutral_drafts(settings, client, monkeypatch, capsys):
@@ -762,7 +736,7 @@ def test_ollama_uses_stage_settings_from_env(settings, client, monkeypatch, thin
     provider = OllamaProvider(Settings())
     notes = "Explained caching clearly."
     raw = {"safe_strengths": [notes], "safe_growth_areas": [], "flagged_notes_removed": []}
-    edit = {"recognition": "We appreciated your clear explanation of caching.", "guidance": ""}
+    edit = response_email("We appreciated your clear explanation of caching.", "Engineer")
     client.chat.side_effect = [
         chat_response({**raw, "safe_strengths": ["Invented."]}),
         chat_response(raw),
@@ -795,24 +769,25 @@ def test_bad_temperature_is_rejected(monkeypatch, invalid):
 
 
 @pytest.mark.parametrize(
-    ("strengths", "growth", "reference"),
+    ("strengths", "growth"),
     [
-        (["Clear explanation."], ["Missed an issue."], "Inventory Analyst"),
-        (["Clear explanation."], [], "Frontend Engineer"),
-        ([], ["Missed an issue."], "Operations Coordinator"),
+        (["Clear explanation."], ["Missed an issue."]),
+        (["Clear explanation."], []),
+        ([], ["Missed an issue."]),
     ],
 )
-def test_full_email_is_one_independent_generation(settings, client, strengths, growth, reference):
+def test_full_email_is_one_independent_generation(settings, client, strengths, growth):
     body = ["Thanks for your time.", "We won't be moving forward.", "Wishing you the best."]
     client.chat.return_value = chat_response({"subject": "Your interview", "body": body})
-    draft = OllamaProvider(settings).generate_full_email(
+    draft = OllamaProvider(settings).generate_email(
         first_name="Jo", position="Analyst", strengths=strengths, growth_areas=growth
     )
     client.chat.assert_called_once()
     request = client.chat.call_args.kwargs
     system, user = request["messages"]
-    assert reference in system["content"]
-    assert system["content"].count('"subject"') == 1
+    assert system["content"].startswith(
+        (PROMPTS / "compose.txt").read_text(encoding="utf8").split("\n")[0]
+    )
     assert json.loads(user["content"]) == dict(
         position="Analyst", strengths=strengths, growth_areas=growth
     )

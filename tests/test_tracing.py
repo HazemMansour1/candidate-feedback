@@ -5,13 +5,13 @@ from unittest.mock import Mock, call
 import pytest
 
 from candidate_feedback.cli import main
-from candidate_feedback.demo import load_applications, preview_demo
-from candidate_feedback.drafts.local import LocalDraftStore
-from candidate_feedback.graph import FeedbackGraph
+from candidate_feedback.experiments.demo import load_applications, preview_demo
+from candidate_feedback.local.drafts import LocalDraftStore
+from candidate_feedback.local.tracker import InMemoryTracker
+from candidate_feedback.observability.tracing import WorkflowTrace, local_tracing
 from candidate_feedback.providers.replay import ReplayProvider
 from candidate_feedback.schemas import EmailEvaluation
-from candidate_feedback.tracing import WorkflowTrace, local_tracing
-from candidate_feedback.trackers.memory import InMemoryTracker
+from candidate_feedback.workflow.graph import FeedbackGraph
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 

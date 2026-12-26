@@ -4,16 +4,10 @@ import json
 from pathlib import Path
 from typing import TypeVar
 
-from pydantic import BaseModel, Field, StrictInt
+from pydantic import BaseModel, StrictInt
 
-from candidate_feedback.drafting import (
-    DECISION,
-    compose_draft,
-    editable_feedback,
-    fallback_email,
-    format_email,
-)
-from candidate_feedback.metrics import WorkflowMetrics
+from candidate_feedback.observability.metrics import WorkflowMetrics
+from candidate_feedback.observability.tracing import traced_chat
 from candidate_feedback.schemas import (
     EmailDraft,
     EmailEvaluation,
@@ -21,7 +15,11 @@ from candidate_feedback.schemas import (
     SanitizedFeedback,
 )
 from candidate_feedback.settings import Settings
-from candidate_feedback.tracing import traced_chat
+from candidate_feedback.workflow.drafting import (
+    editable_email,
+    fallback_email,
+    format_email,
+)
 
 Response = TypeVar("Response", bound=BaseModel)
 PROMPTS = Path(__file__).resolve().parents[1] / "prompts"
@@ -29,11 +27,6 @@ PROMPTS = Path(__file__).resolve().parents[1] / "prompts"
 
 class _CheckResponse(BaseModel):
     answer: StrictInt
-
-
-class _Feedback(BaseModel, extra="forbid", str_strip_whitespace=True):
-    recognition: str = Field(max_length=750)
-    guidance: str = Field(max_length=750)
 
 
 class OllamaProvider:
@@ -111,7 +104,7 @@ class OllamaProvider:
         instructions = (PROMPTS / "sanitize.txt").read_text(encoding="utf-8")
         # Only retry a source mismatch. Never send the invalid extraction to the writer.
         reminder = (
-            "\nCopy complete source sentences verbatim. Never change any verb ending. "
+            "\nCopy individual source clauses verbatim. Never change any verb ending. "
             "Before returning, verify that each excerpt is an exact substring of "
             "the interview notes.\n"
         )
@@ -132,77 +125,30 @@ class OllamaProvider:
                 return feedback
         raise RuntimeError("Ollama returned wording absent from the interview notes.")
 
-    def generate_full_email(
+    def generate_email(
         self, *, first_name: str, position: str, strengths: list[str], growth_areas: list[str]
     ) -> EmailDraft:
         """Write a complete interview follow-up from sanitized evidence only."""
-        if strengths:
-            scenario = "both" if growth_areas else "strength"
-        elif growth_areas:
-            scenario = "growth"
-        else:
+        if not strengths and not growth_areas:
             return fallback_email(first_name, position)
-        folder = PROMPTS / "full_email"
-        instructions = (folder / "writer.txt").read_text(encoding="utf-8")
-        example = (folder / f"{scenario}.txt").read_text(encoding="utf-8")
+        # Keep the three examples together, but send only the relevant one.
+        rules, growth_only, strengths_only, both = (
+            (PROMPTS / "compose.txt").read_text(encoding="utf-8").split("\n---\n")
+        )
+        if not strengths:
+            example = growth_only
+        elif not growth_areas:
+            example = strengths_only
+        else:
+            example = both
         evidence = {"position": position, "strengths": strengths, "growth_areas": growth_areas}
         email = self.generate(
-            instructions=instructions + "\n" + example,
+            instructions=f"{rules}\n\n{example}",
             prompt=json.dumps(evidence, ensure_ascii=False),
             schema=GeneratedEmail,
             temperature=self.settings.generate_temperature,
         )
         return format_email(first_name, email)
-
-    def generate_email(
-        self, *, first_name: str, position: str, strengths: list[str], growth_areas: list[str]
-    ) -> EmailDraft:
-        """Ask Qwen for the personalized passages, then apply the shared layout."""
-        if not strengths and not growth_areas:
-            return compose_draft(
-                first_name=first_name, position=position, strengths=[], growth_areas=[]
-            )
-
-        data = {
-            "first_name": first_name,
-            "position": position,
-            "strengths": strengths,
-            "growth_areas": growth_areas,
-        }
-        return self._write_feedback(data)
-
-    def _write_feedback(self, data: dict) -> EmailDraft:
-        instructions = (PROMPTS / "compose.txt").read_text(encoding="utf-8")
-        temperature = self.settings.generate_temperature
-        if "revision_instructions" in data:
-            temperature = self.settings.revise_temperature
-            instructions = (
-                (PROMPTS / "revise.txt").read_text(encoding="utf-8") + "\n" + instructions
-            )
-        feedback = self.generate(
-            instructions=instructions,
-            prompt=json.dumps(data, ensure_ascii=False),
-            schema=_Feedback,
-            temperature=temperature,
-        )
-        recognition = feedback.recognition if data["strengths"] else ""
-        guidance = feedback.guidance if data["growth_areas"] else ""
-        if (data["strengths"] and not recognition) or (data["growth_areas"] and not guidance):
-            raise RuntimeError("Draft omitted required feedback.")
-        text = f"{recognition} {guidance}".casefold()
-        if any(
-            marker in text
-            for marker in ("{", "}", "[", "]", "...", "…", "other candidates", DECISION.casefold())
-        ) or (not data["strengths"] and "we appreciated" in text):
-            raise RuntimeError(
-                "Draft failed the email checks. No draft saved for this application."
-            )
-        return compose_draft(
-            first_name=data["first_name"],
-            position=data["position"],
-            strengths=[recognition] if recognition else [],
-            growth_areas=[guidance] if guidance else [],
-        )
 
     def evaluate_email(
         self,
@@ -213,60 +159,27 @@ class OllamaProvider:
         growth_areas: list[str],
         draft: EmailDraft,
     ) -> EmailEvaluation:
-        """Review a draft in a fresh chat using only the writer's evidence."""
+        """Review the full subject and all paragraphs against sanitized evidence."""
         if not strengths and not growth_areas:
-            neutral = compose_draft(
-                first_name=first_name, position=position, strengths=[], growth_areas=[]
+            approved = draft == fallback_email(first_name, position)
+            return EmailEvaluation(
+                approved=approved,
+                revision_instructions=[] if approved else ["Restore the neutral email."],
             )
-            if draft != neutral:
-                return EmailEvaluation(
-                    approved=False,
-                    revision_instructions=["Restore the neutral email without extra claims."],
-                )
-            return EmailEvaluation(approved=True, revision_instructions=[])
-        paragraph = editable_feedback(
-            draft, first_name, position, bool(strengths), bool(growth_areas)
-        )
-        if not paragraph:
+        email = editable_email(draft, first_name)
+        if email is None:
             return EmailEvaluation(
                 approved=False,
-                revision_instructions=[
-                    "Keep the recognition in the opening and the task gap with the decision."
-                ],
+                revision_instructions=["Restore the greeting, paragraphs and signature."],
             )
-        return self.evaluate_feedback(
-            first_name=first_name,
-            position=position,
-            strengths=strengths,
-            growth_areas=growth_areas,
-            feedback=paragraph,
-        )
-
-    def evaluate_feedback(
-        self,
-        *,
-        first_name: str,
-        position: str,
-        strengths: list[str],
-        growth_areas: list[str],
-        feedback: str,
-    ) -> EmailEvaluation:
-        if not growth_areas:
-            rule = "Only praise is allowed. Require a specific supported strength."
-        elif not strengths:
-            rule = "Require a specific gap in the task. No praise."
-        else:
-            rule = "Require a supported strength and a distinct, supported gap in the task."
         data = {
-            "first_name": first_name,
             "position": position,
             "strengths": strengths,
             "growth_areas": growth_areas,
-            "feedback": feedback,
+            "draft": email.model_dump(),
         }
-        rubric = (PROMPTS / "evaluate.txt").read_text(encoding="utf-8")
         return self.generate(
-            instructions=rubric.format(evidence_rule=rule),
+            instructions=(PROMPTS / "evaluate.txt").read_text(encoding="utf-8"),
             prompt=json.dumps(data, ensure_ascii=False),
             schema=EmailEvaluation,
             temperature=self.settings.evaluate_temperature,
@@ -282,14 +195,13 @@ class OllamaProvider:
         draft: EmailDraft,
         evaluation: EmailEvaluation,
     ) -> EmailDraft:
-        """Make one revision. A separate review decides whether it worked."""
+        """Make one targeted edit. Review the result in a separate call."""
         if evaluation.approved:
             return draft
-        # If the original layout is broken, rebuild from evidence instead of editing it.
-        paragraph = editable_feedback(
-            draft, first_name, position, bool(strengths), bool(growth_areas)
-        )
-        if not paragraph:
+        if not strengths and not growth_areas:
+            return fallback_email(first_name, position)
+        email = editable_email(draft, first_name)
+        if email is None:
             return self.generate_email(
                 first_name=first_name,
                 position=position,
@@ -297,14 +209,19 @@ class OllamaProvider:
                 growth_areas=growth_areas,
             )
         data = {
-            "first_name": first_name,
             "position": position,
             "strengths": strengths,
             "growth_areas": growth_areas,
-            "feedback": paragraph,
+            "draft": email.model_dump(),
             "revision_instructions": evaluation.revision_instructions,
         }
-        return self._write_feedback(data)
+        revised = self.generate(
+            instructions=(PROMPTS / "revise.txt").read_text(encoding="utf-8"),
+            prompt=json.dumps(data, ensure_ascii=False),
+            schema=GeneratedEmail,
+            temperature=self.settings.revise_temperature,
+        )
+        return format_email(first_name, revised)
 
     def check_connection(self) -> None:
         """Exercise local inference without reading any application data."""

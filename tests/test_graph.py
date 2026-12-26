@@ -6,9 +6,9 @@ from langgraph.graph import END, START, StateGraph
 from langsmith import tracing_context
 from pydantic import ValidationError
 
-from candidate_feedback.graph import FeedbackGraph
 from candidate_feedback.schemas import DecisionChange, DraftReceipt, SanitizedFeedback
-from candidate_feedback.state import FeedbackState
+from candidate_feedback.workflow.graph import FeedbackGraph
+from candidate_feedback.workflow.state import FeedbackState
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 

@@ -3,7 +3,25 @@
 Use the repository root. The input is fictional. Each run writes to a new
 folder under the configured runtime directory. No Google account is involved.
 
-## Three questions
+## Full email previews
+
+Run these commands with Ollama and `qwen3:8b`. Neither connects to Google.
+
+| Command | What to inspect |
+| --- | --- |
+| `uv run --no-sync candidate-feedback preview-emails` | Four cases covering strengths, growth, both and the neutral fallback |
+| `uv run --no-sync candidate-feedback review-emails` | Five fixed emails plus ten flawed variants. Each detected flaw gets one revision and a fresh review. |
+
+Previews and the live workflow use the same [six files](../src/candidate_feedback/prompts/).
+In [compose.txt](../src/candidate_feedback/prompts/compose.txt), lines containing
+only `---` separate the instructions and three examples in order (growth only,
+strengths only, both). Only the matching example goes to the writer. The reviewer
+and reviser see the complete subject and paragraphs, without the name or signature.
+Check the model's explanation as well as its verdict. It can reject a flawed
+email for the wrong reason. A nonzero result indicates a missed case, failed
+revision or request error.
+
+## Workflow and email benchmarks
 
 | Question | Command |
 | --- | --- |
@@ -56,13 +74,12 @@ exit code. Category disagreements are reported for manual inspection.
 Matching a category does not prove the right observation was selected.
 Verbatim checks cannot detect a harmful paraphrase.
 
-## Why the prompt changed
+## Earlier paragraph experiments
 
-The old rubric could ask for a growth topic when only praise was supported.
-It also judged a fixed encouragement sentence that Python added back after
-every revision. The evaluator now receives one evidence rule for the current
-case. It and the reviser see only the editable paragraph. Python still checks
-the layout, restores the encouragement and handles empty evidence.
+The results below predate the full-email workflow. To keep the original
+30, 12 and 24 case suites usable, the benchmark embeds each fictional
+passage unchanged in a complete example email. Its expected decision stays
+hidden. The older scores and current full-email results measure different inputs.
 
 We used [prompt guidance](https://help.openai.com/en/articles/6654000-best-practices-for-prompt-engineering-with-the-openai-api)
 for concrete instructions and examples, [evaluation guidance](https://developers.openai.com/api/docs/guides/evaluation-best-practices)

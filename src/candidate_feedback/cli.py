@@ -11,14 +11,14 @@ from tempfile import TemporaryDirectory
 from langgraph.checkpoint.sqlite import SqliteSaver
 from pydantic import ValidationError
 
-from candidate_feedback.batch import run_batch
-from candidate_feedback.benchmark import benchmark
-from candidate_feedback.demo import evaluate_samples, preview_demo, sanitize_samples
-from candidate_feedback.graph import FeedbackGraph
+from candidate_feedback.experiments.batch import run_batch
+from candidate_feedback.experiments.benchmark import benchmark, review_emails
+from candidate_feedback.experiments.demo import evaluate_samples, preview_demo, sanitize_samples
+from candidate_feedback.observability.tracing import local_tracing
 from candidate_feedback.providers.ollama import OllamaProvider
 from candidate_feedback.schemas import DecisionChange
 from candidate_feedback.settings import Settings
-from candidate_feedback.tracing import local_tracing
+from candidate_feedback.workflow.graph import FeedbackGraph
 
 
 def check_environment(settings: Settings) -> None:
@@ -53,8 +53,13 @@ def main() -> int:
     google.add_argument("--login", action="store_true", help="Sign in and store a refresh token")
     check = commands.add_parser("check", help="Verify the environment and SQLite recovery")
     check.add_argument("--ollama", action="store_true", help="Also test the local Ollama model")
+    check.add_argument(
+        "--gemini", action="store_true", help="Verify the Gemini key with a model-list request"
+    )
     demo = commands.add_parser("demo", help="Run the LangGraph workflow on fictional applications")
-    demo.add_argument("--diagram", action="store_true", help="Render workflow.png via Mermaid.ink")
+    demo.add_argument(
+        "--diagram", action="store_true", help="Render docs/workflow.png via Mermaid.ink"
+    )
     demo.add_argument("--langfuse", action="store_true", help="Trace workflow steps locally")
     demo.add_argument(
         "--trace-content", action="store_true", help="Store fictional notes and drafts in Langfuse"
@@ -75,6 +80,10 @@ def main() -> int:
         "preview-emails", help="Print four full emails without evaluation or delivery"
     )
     writer.add_argument("--model", default="qwen3:8b", help="Local Ollama model")
+    full_review = commands.add_parser(
+        "review-emails", help="Review and repair fictional emails locally without delivery"
+    )
+    full_review.add_argument("--model", default="qwen3:8b", help="Local Ollama model")
     compose = commands.add_parser("compose-samples", help="Write local sample drafts with Ollama")
     compose.add_argument(
         "--reframe", action="store_true", help="Try personal comments and blunt task feedback"
@@ -87,7 +96,7 @@ def main() -> int:
 
     try:
         if args.command == "google-run":
-            from candidate_feedback.google_workflow import run_live
+            from candidate_feedback.google_workspace.workflow import run_live
 
             result = asyncio.run(run_live(args.spreadsheet_id, args.application_id))
             print(result["outcome"].upper(), result["reason"])
@@ -101,12 +110,12 @@ def main() -> int:
                 )
             return int(result["outcome"] == "needs_review")
         if args.command == "google-tools":
-            from candidate_feedback.google_mcp import discover
+            from candidate_feedback.google_workspace.mcp import discover
 
             asyncio.run(discover())
             return 0
         if args.command == "google-auth":
-            from candidate_feedback.google_auth import configure_google
+            from candidate_feedback.google_workspace.auth import configure_google
 
             configure_google(login=args.login)
             return 0
@@ -115,6 +124,11 @@ def main() -> int:
             check_environment(settings)
             print(f"OK  LangGraph {version('langgraph')} and Pydantic {version('pydantic')}")
             print("OK  SQLite checkpoint restored after reopening the database")
+            if args.gemini:
+                from candidate_feedback.providers.gemini import check_connection
+
+                check_connection(settings)
+                print("OK  Gemini key accepted. No interview data sent.")
             if args.ollama:
                 provider = OllamaProvider(settings)
                 print(
@@ -146,11 +160,14 @@ def main() -> int:
                 revise=args.command == "revise-samples",
             )
             return 0
+        elif args.command == "review-emails":
+            provider = OllamaProvider(Settings(ollama_model=args.model))
+            return review_emails(Path("examples/full_review.json"), provider)
         elif args.command == "preview-emails":
             provider = OllamaProvider(Settings(ollama_model=args.model))
             samples = Path("examples/full_emails.json")
             for case in json.loads(samples.read_text(encoding="utf-8")):
-                draft = provider.generate_full_email(**case)
+                draft = provider.generate_email(**case)
                 print(f"Subject: {draft.email_subject}\n\n{draft.email_body}\n", flush=True)
             return 0
         elif args.command == "compose-samples":

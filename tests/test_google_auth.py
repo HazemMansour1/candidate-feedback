@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from candidate_feedback import google_auth as auth
+from candidate_feedback.google_workspace import auth as auth
 
 keyring = pytest.importorskip("keyring")
 pytest.importorskip("google_auth_oauthlib")

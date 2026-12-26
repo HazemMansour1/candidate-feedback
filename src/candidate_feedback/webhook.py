@@ -10,8 +10,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, model_validator
 
-from candidate_feedback.google_auth import credential_store
-from candidate_feedback.google_workflow import run_live
+from candidate_feedback.google_workspace.auth import credential_store
+from candidate_feedback.google_workspace.workflow import run_live
 from candidate_feedback.schemas import ApplicationId, Decision
 from candidate_feedback.settings import Settings
 

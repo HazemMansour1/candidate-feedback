@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from candidate_feedback.cli import main
-from candidate_feedback.demo import load_applications
+from candidate_feedback.experiments.demo import load_applications
 from candidate_feedback.schemas import SanitizedFeedback
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
@@ -74,13 +74,15 @@ def test_feedback_samples_match_the_fictional_tracker():
     samples = json.loads((EXAMPLES / "feedback.json").read_text(encoding="utf-8"))
     assert set(samples) == {"A02", "A03", "A04", "A05", "A08"}
     for app_id, sample in samples.items():
-        feedback = SanitizedFeedback.model_validate(sample)
+        feedback = SanitizedFeedback.model_validate(sample["feedback"])
         for remark in feedback.flagged_notes_removed:
             assert remark in rows[app_id].interview_notes
             assert remark not in str(feedback.email_input())
-    assert samples["A02"]["safe_growth_areas"] == []
-    assert samples["A03"]["safe_strengths"] and samples["A03"]["safe_growth_areas"]
-    assert samples["A08"]["safe_strengths"] and samples["A08"]["flagged_notes_removed"]
+    assert samples["A02"]["feedback"]["safe_growth_areas"] == []
+    assert samples["A03"]["feedback"]["safe_strengths"]
+    assert samples["A03"]["feedback"]["safe_growth_areas"]
+    assert samples["A08"]["feedback"]["safe_strengths"]
+    assert samples["A08"]["feedback"]["flagged_notes_removed"]
 
 
 def test_duplicate_application_ids_are_rejected(tmp_path):

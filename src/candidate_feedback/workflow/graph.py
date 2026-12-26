@@ -6,8 +6,12 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langsmith import tracing_context
 
-from candidate_feedback.drafts.local import LocalDraftStore
-from candidate_feedback.nodes import (
+from candidate_feedback.local.drafts import LocalDraftStore
+from candidate_feedback.local.tracker import InMemoryTracker
+from candidate_feedback.observability.tracing import WorkflowTrace
+from candidate_feedback.providers import FeedbackProvider
+from candidate_feedback.schemas import DecisionChange
+from candidate_feedback.workflow.nodes import (
     check_application,
     evaluate_email,
     generate_email,
@@ -17,11 +21,7 @@ from candidate_feedback.nodes import (
     save_draft,
     update_tracker,
 )
-from candidate_feedback.providers import FeedbackProvider
-from candidate_feedback.schemas import DecisionChange
-from candidate_feedback.state import FeedbackState, RunContext
-from candidate_feedback.tracing import WorkflowTrace
-from candidate_feedback.trackers.memory import InMemoryTracker
+from candidate_feedback.workflow.state import FeedbackState, RunContext
 
 
 class FeedbackGraph:

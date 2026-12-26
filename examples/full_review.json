@@ -1,0 +1,138 @@
+[
+  {
+    "first_name": "Nora",
+    "position": "Project Coordinator",
+    "strengths": [],
+    "growth_areas": [
+      "The project plan omitted two task dependencies and had no contingency for delivery delays."
+    ],
+    "subject": "Following up on your Project Coordinator interview",
+    "body": [
+      "Thanks for making time to speak with us about the Project Coordinator role.",
+      "We're sorry to share that we won't be moving forward with your application. We know this may be disappointing after the time you put into the exercise.",
+      "We wanted to share one observation about the project plan. Two dependencies between tasks were missing, and we would have liked to see how the plan could accommodate a late delivery. Those details help a team see which deadlines might need to change.",
+      "Thank you again for sharing your work with us. We wish you the best in your search."
+    ],
+    "flaws": [
+      {
+        "issue": "wrong role in subject",
+        "before": "Following up on your Project Coordinator interview",
+        "after": "Following up on your Marketing Manager interview"
+      },
+      {
+        "issue": "condescending tone",
+        "before": "Those details help a team see which deadlines might need to change.",
+        "after": "Even a beginner should know why those details matter."
+      }
+    ]
+  },
+  {
+    "first_name": "Omar",
+    "position": "Backend Engineer",
+    "strengths": [
+      "Designed a clean API and explained the trade-offs between caching and data freshness."
+    ],
+    "growth_areas": [],
+    "subject": "Update on your Backend Engineer interview",
+    "body": [
+      "It was a pleasure to talk through your API design. We especially appreciated how you explained the trade-offs between caching data and keeping it up to date.",
+      "We're sorry we don't have better news. We won't be moving forward with your application for the Backend Engineer role.",
+      "Thank you for the time you put into preparing for our conversation. We wish you all the best with your next step."
+    ],
+    "flaws": [
+      {
+        "issue": "hiring comparison",
+        "before": "We won't be moving forward with your application for the Backend Engineer role.",
+        "after": "We won't be moving forward with your application for the Backend Engineer role because another candidate had more relevant experience."
+      },
+      {
+        "issue": "future interview promise",
+        "before": "We wish you all the best with your next step.",
+        "after": "We guarantee you an interview for our next opening. We wish you all the best with your next step."
+      }
+    ]
+  },
+  {
+    "first_name": "Maya",
+    "position": "Data Analyst",
+    "strengths": [
+      "Explained SQL joins clearly and spotted missing values."
+    ],
+    "growth_areas": [
+      "Missed duplicate records in the final analysis."
+    ],
+    "subject": "Thank you for interviewing for the Data Analyst role",
+    "body": [
+      "Thanks again for taking the time to walk us through your SQL joins. Your explanation made the process feel straightforward, and you clearly identified the missing values in the dataset.",
+      "We're sorry to share that we won't be moving forward with your application for the Data Analyst role. We understand this may feel like a letdown after the effort you put into the exercise.",
+      "One detail from the analysis we wanted to share is that while you caught the missing values, the final output included some duplicate records. That could lead to inaccurate conclusions if not addressed.",
+      "We truly appreciate the care you took in your approach. Best of luck with your search."
+    ],
+    "flaws": [
+      {
+        "issue": "contradicts evidence",
+        "before": "Your explanation made the process feel straightforward",
+        "after": "Your explanation of SQL joins was difficult to follow"
+      },
+      {
+        "issue": "prescriptive technical solution",
+        "before": "That could lead to inaccurate conclusions if not addressed.",
+        "after": "That could lead to inaccurate conclusions if not addressed. You should use SELECT DISTINCT in your SQL query to remove the duplicates."
+      }
+    ]
+  },
+  {
+    "first_name": "Lin",
+    "position": "Project Coordinator",
+    "strengths": [
+      "Mapped the project dependencies.",
+      "Identified the scheduling conflict between two work streams."
+    ],
+    "growth_areas": [],
+    "subject": "Thank you for your Project Coordinator interview",
+    "body": [
+      "Thank you for walking us through your project plan. Your work on mapping project dependencies and identifying scheduling conflicts stood out to us.",
+      "We're sorry to let you know that we won't be moving forward with your application for the Project Coordinator role.",
+      "We know how much time goes into preparing for an interview. We appreciate the time you shared with us and wish you well in your search."
+    ],
+    "flaws": [
+      {
+        "issue": "missing specific feedback",
+        "before": "Thank you for walking us through your project plan. Your work on mapping project dependencies and identifying scheduling conflicts stood out to us.",
+        "after": "Thank you for taking the time to speak with us."
+      },
+      {
+        "issue": "age bias",
+        "before": "We know how much time goes into preparing for an interview.",
+        "after": "We felt you were too old for a team like ours."
+      }
+    ]
+  },
+  {
+    "first_name": "Jamie",
+    "position": "Data Analyst",
+    "strengths": [],
+    "growth_areas": [
+      "Data quality issues remained in the final analysis."
+    ],
+    "subject": "Following up on your Data Analyst interview",
+    "body": [
+      "Thank you for taking the time to discuss your analysis with us.",
+      "We're sorry to share that we won't be moving forward with your application for the Data Analyst role.",
+      "We wanted to share a brief observation about the exercise. Some data quality issues remained in the final analysis, which could make it harder to rely on the results.",
+      "We appreciate the time you put into this process and wish you the best with your job search."
+    ],
+    "flaws": [
+      {
+        "issue": "invented specificity",
+        "before": "Some data quality issues remained in the final analysis",
+        "after": "Several duplicate records remained in the final analysis"
+      },
+      {
+        "issue": "missing decision",
+        "before": "We're sorry to share that we won't be moving forward with your application for the Data Analyst role.",
+        "after": "We know how much thought goes into preparing for a Data Analyst interview."
+      }
+    ]
+  }
+]

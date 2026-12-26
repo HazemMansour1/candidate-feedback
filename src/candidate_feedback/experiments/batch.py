@@ -8,15 +8,15 @@ from uuid import uuid4
 
 from pydantic import TypeAdapter
 
-from candidate_feedback.drafts.local import LocalDraftStore
-from candidate_feedback.graph import FeedbackGraph
-from candidate_feedback.metrics import WorkflowMetrics
+from candidate_feedback.local.drafts import LocalDraftStore
+from candidate_feedback.local.tracker import InMemoryTracker
+from candidate_feedback.observability.metrics import WorkflowMetrics
+from candidate_feedback.observability.tracing import WorkflowTrace
 from candidate_feedback.providers.ollama import OllamaProvider
 from candidate_feedback.schemas import Application, Decision
 from candidate_feedback.settings import Settings
-from candidate_feedback.state import FeedbackState
-from candidate_feedback.tracing import WorkflowTrace
-from candidate_feedback.trackers.memory import InMemoryTracker
+from candidate_feedback.workflow.graph import FeedbackGraph
+from candidate_feedback.workflow.state import FeedbackState
 
 
 class Case(Application):

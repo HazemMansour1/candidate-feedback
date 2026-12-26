@@ -5,13 +5,13 @@ import pytest
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END
 
-from candidate_feedback.demo import load_applications
-from candidate_feedback.drafting import compose_draft
-from candidate_feedback.drafts.local import LocalDraftStore
-from candidate_feedback.graph import FeedbackGraph
+from candidate_feedback.experiments.demo import load_applications
+from candidate_feedback.local.drafts import LocalDraftStore
+from candidate_feedback.local.tracker import InMemoryTracker
 from candidate_feedback.providers.replay import ReplayProvider
 from candidate_feedback.schemas import EmailEvaluation
-from candidate_feedback.trackers.memory import InMemoryTracker
+from candidate_feedback.workflow.drafting import fallback_email
+from candidate_feedback.workflow.graph import FeedbackGraph
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 REJECT = EmailEvaluation(approved=False, revision_instructions=["Private reviewer comment"])
@@ -71,9 +71,7 @@ def test_save_approved_revision_or_neutral_fallback(tmp_path, reviews):
         drafts.save.assert_called_once_with("A02", reviewed)
     else:
         assert result["used_fallback"]
-        neutral = compose_draft(
-            first_name="Mina", position="QA Engineer", strengths=[], growth_areas=[]
-        )
+        neutral = fallback_email("Mina", "QA Engineer")
         assert "Hello Mina," in neutral.email_body
         assert "We're sorry we couldn't give you better news." in neutral.email_body
         assert "Private reviewer comment" not in neutral.email_body
@@ -172,5 +170,5 @@ def test_return_to_original_draft_skips_third_review(tmp_path):
     assert provider.evaluate_email.call_count == 2
     store.save.assert_called_once_with(
         "A02",
-        compose_draft(first_name="Mina", position="QA Engineer", strengths=[], growth_areas=[]),
+        fallback_email("Mina", "QA Engineer"),
     )

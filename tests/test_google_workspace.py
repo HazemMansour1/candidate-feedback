@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from candidate_feedback.google_workspace import (
+from candidate_feedback.google_workspace.operations import (
     HEADERS,
     check_existing_draft,
     create_draft,

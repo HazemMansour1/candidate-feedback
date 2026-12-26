@@ -7,19 +7,16 @@ from uuid import uuid4
 
 from langfuse import propagate_attributes
 
-from candidate_feedback.drafting import compose_draft
-from candidate_feedback.metrics import WorkflowMetrics
+from candidate_feedback.experiments.benchmark import benchmark_input
+from candidate_feedback.observability.metrics import WorkflowMetrics
+from candidate_feedback.observability.tracing import local_tracing
 from candidate_feedback.providers.ollama import OllamaProvider
 from candidate_feedback.settings import Settings
-from candidate_feedback.tracing import local_tracing
 
 
 def compare(client, provider, case, key, session):
     enabled = provider.settings.evaluate_thinking
     mode = "on" if enabled else "off"
-    identity = dict(first_name=case.get("first_name", "Sam"), position=case["position"])
-    draft = compose_draft(**identity, strengths=[], growth_areas=[case["feedback"]])
-    assert draft.email_body.split("\n\n")[3] == case["feedback"]
     metrics = WorkflowMetrics(1)
     provider.metrics = metrics
     expected = case["expected_approved"]
@@ -44,13 +41,7 @@ def compare(client, provider, case, key, session):
         row = dict(case=key, thinking=enabled, expected=expected, trace=span.trace_id)
         start = perf_counter()
         try:
-            result = provider.evaluate_email(
-                **identity,
-                draft=draft,
-                strengths=case["strengths"],
-                growth_areas=case["growth_areas"],
-            )
-            row.update(result.model_dump())
+            result = provider.evaluate_email(**benchmark_input(case))
         except RuntimeError as exc:
             row["error"] = str(exc)
         elapsed = perf_counter() - start

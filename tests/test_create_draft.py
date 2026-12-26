@@ -5,14 +5,19 @@ from pathlib import Path
 import pytest
 from langgraph.checkpoint.sqlite import SqliteSaver
 
-from candidate_feedback.demo import load_applications
-from candidate_feedback.drafting import compose_draft
-from candidate_feedback.drafts.local import LocalDraftStore
-from candidate_feedback.graph import FeedbackGraph
-from candidate_feedback.nodes import evaluate_email, generate_email, sanitize_feedback, save_draft
+from candidate_feedback.experiments.demo import load_applications
+from candidate_feedback.local.drafts import LocalDraftStore
+from candidate_feedback.local.tracker import InMemoryTracker
 from candidate_feedback.providers.replay import ReplayProvider
-from candidate_feedback.state import FeedbackState, RunContext
-from candidate_feedback.trackers.memory import InMemoryTracker
+from candidate_feedback.workflow.drafting import fallback_email
+from candidate_feedback.workflow.graph import FeedbackGraph
+from candidate_feedback.workflow.nodes import (
+    evaluate_email,
+    generate_email,
+    sanitize_feedback,
+    save_draft,
+)
+from candidate_feedback.workflow.state import FeedbackState, RunContext
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
@@ -92,9 +97,10 @@ def test_reversal_during_composition_prevents_saving(tmp_path, monkeypatch):
 
     def reverse_decision(**kwargs):
         tracker.set_decision("A02", "Interviewing")
-        return compose_draft(**kwargs)
+        return generate(**kwargs)
 
     provider = ReplayProvider(EXAMPLES / "feedback.json")
+    generate = provider.generate_email
     monkeypatch.setattr(provider, "generate_email", reverse_decision)
     graph = FeedbackGraph(
         tracker=tracker,
@@ -148,18 +154,23 @@ def test_failed_save_does_not_mark_the_application(tmp_path):
     assert tracker.get_application("A03") == before
 
 
-def test_invalid_feedback_uses_the_neutral_template():
-    fields = {"first_name": "Sam", "position": "Analyst", "growth_areas": []}
-    neutral = compose_draft(**fields, strengths=[])
-    unsafe = compose_draft(**fields, strengths=["See https://example.com"])
-    assert unsafe == neutral
+def test_replay_cannot_inject_unsaved_content():
+    provider = ReplayProvider(EXAMPLES / "feedback.json")
+    with pytest.raises(ValueError, match="No prepared email"):
+        provider.generate_email(
+            first_name="Sam",
+            position="Analyst",
+            strengths=["See https://example.com"],
+            growth_areas=[],
+        )
+    neutral = fallback_email("Sam", "Analyst")
     assert "Hello Sam," in neutral.email_body
     assert "Analyst" in neutral.email_body
 
 
 def test_local_drafts_are_repeatable_and_preserve_manual_edits(tmp_path):
     store = LocalDraftStore(tmp_path)
-    draft = compose_draft(first_name="Jo", position="Analyst", strengths=[], growth_areas=[])
+    draft = fallback_email("Jo", "Analyst")
     receipt = store.save("A06", draft)
     path = tmp_path / f"{receipt.draft_id}.eml"
     assert store.save("A06", draft) == receipt
@@ -171,7 +182,7 @@ def test_local_drafts_are_repeatable_and_preserve_manual_edits(tmp_path):
 
 @pytest.mark.parametrize("invalid_id", ["../other", "a/b", "a\\b", "file:stream"])
 def test_application_id_cannot_select_an_output_path(tmp_path, invalid_id):
-    draft = compose_draft(first_name="Jo", position="Analyst", strengths=[], growth_areas=[])
+    draft = fallback_email("Jo", "Analyst")
     with pytest.raises(ValueError, match="Invalid application ID"):
         LocalDraftStore(tmp_path).save(invalid_id, draft)
     assert not list(tmp_path.iterdir())

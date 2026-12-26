@@ -1,11 +1,11 @@
 """Workflow steps that read LangGraph state and return updates."""
 
-from candidate_feedback.drafting import compose_draft
-from candidate_feedback.drafts.local import LocalDraftStore
+from candidate_feedback.local.drafts import LocalDraftStore
+from candidate_feedback.local.tracker import InMemoryTracker
 from candidate_feedback.providers import FeedbackProvider
 from candidate_feedback.schemas import DecisionChange, DraftReceipt
-from candidate_feedback.state import FeedbackState, RunContext
-from candidate_feedback.trackers.memory import InMemoryTracker
+from candidate_feedback.workflow.drafting import fallback_email
+from candidate_feedback.workflow.state import FeedbackState, RunContext
 
 MAX_REVISIONS = 2
 
@@ -134,9 +134,7 @@ def neutral_fallback(state: FeedbackState, context: RunContext) -> dict[str, obj
     repeated = context.draft in context.rejected_drafts
     if row is None or state["outcome"] != "fallback" or not (exhausted or repeated):
         raise RuntimeError("Fallback requires a repeated or finally rejected draft")
-    context.draft = compose_draft(
-        first_name=row.first_name, position=row.position, strengths=[], growth_areas=[]
-    )
+    context.draft = fallback_email(row.first_name, row.position)
     context.evaluation = None
     return {"used_fallback": True, "reason": "Neutral draft prepared"}
 

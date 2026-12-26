@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from candidate_feedback.state import FeedbackState
+from candidate_feedback.workflow.state import FeedbackState
 
 
 def rate(count: int, total: int) -> str:

@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from candidate_feedback import google_mcp as mcp
+from candidate_feedback.google_workspace import mcp as mcp
 
 
 def test_discovery(monkeypatch, capsys):
