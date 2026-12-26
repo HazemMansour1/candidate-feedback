@@ -157,7 +157,7 @@ class WorkflowTrace(BaseCallbackHandler):
         if run_id == self.root_id:
             self.context = None
         outcome = data.get("outcome")
-        if run_id == self.root_id and data.get("receipt"):
+        if run_id == self.root_id and (data.get("receipt") or outcome == "completed"):
             scores = application_scores(data)
             if data.get("used_fallback"):
                 outcome = "neutral_fallback"

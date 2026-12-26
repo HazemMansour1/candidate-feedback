@@ -5,6 +5,7 @@ from candidate_feedback.google_workspace.mcp import SERVERS, access_token, conne
 from candidate_feedback.google_workspace.operations import find_application
 from candidate_feedback.google_workspace.tools import DraftContext
 from candidate_feedback.local.tracker import InMemoryTracker
+from candidate_feedback.observability.tracing import WorkflowTrace, local_tracing
 from candidate_feedback.providers import FeedbackProvider
 from candidate_feedback.providers.llm import ModelProvider
 from candidate_feedback.schemas import Decision
@@ -21,6 +22,7 @@ async def run_google(
     provider: FeedbackProvider,
     *,
     previous_decision: Decision | None = None,
+    observer: WorkflowTrace | None = None,
 ) -> FeedbackState:
     """Use a snapshot for generation. The agent rechecks Sheets before writing."""
     row, application = await find_application(sheets, spreadsheet_id, application_id)
@@ -48,7 +50,7 @@ async def run_google(
         provider=provider,
         draft_agent=draft_agent,
     )
-    return await graph.arun(application.to_decision_change(previous_decision))
+    return await graph.arun(application.to_decision_change(previous_decision), observer=observer)
 
 
 async def run_live(
@@ -62,14 +64,17 @@ async def run_live(
             connect(SERVERS["Sheets"], token) as sheets,
             connect(SERVERS["Gmail"], token) as gmail,
         ):
-            return await run_google(
-                sheets,
-                gmail,
-                spreadsheet_id,
-                application_id,
-                provider,
-                previous_decision=previous_decision,
-            )
+            with local_tracing(provider.settings.live_langfuse) as client:
+                observer = WorkflowTrace(client, mode=provider.model) if client else None
+                return await run_google(
+                    sheets,
+                    gmail,
+                    spreadsheet_id,
+                    application_id,
+                    provider,
+                    previous_decision=previous_decision,
+                    observer=observer,
+                )
     except ExceptionGroup as exc:
         # MCP task groups can wrap errors containing private request details.
         error = exc

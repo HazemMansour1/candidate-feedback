@@ -146,10 +146,16 @@ class FeedbackGraph:
                 context=context,
             )
 
-    async def arun(self, change: DecisionChange) -> FeedbackState:
+    async def arun(
+        self, change: DecisionChange, *, observer: WorkflowTrace | None = None
+    ) -> FeedbackState:
         """Run a live application without checkpointing private Google data."""
         with tracing_context(enabled=False):
-            return await self._graph.ainvoke({"change": change.model_dump()}, context=RunContext())
+            return await self._graph.ainvoke(
+                {"change": change.model_dump()},
+                {"callbacks": [observer] if observer else []},
+                context=RunContext(),
+            )
 
     def snapshot(self, thread_id: str):
         return self._graph.get_state({"configurable": {"thread_id": thread_id}})
