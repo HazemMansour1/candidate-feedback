@@ -12,7 +12,7 @@ from candidate_feedback.local.drafts import LocalDraftStore
 from candidate_feedback.local.tracker import InMemoryTracker
 from candidate_feedback.observability.metrics import WorkflowMetrics
 from candidate_feedback.observability.tracing import WorkflowTrace
-from candidate_feedback.providers.ollama import OllamaProvider
+from candidate_feedback.providers.llm import ModelProvider
 from candidate_feedback.schemas import Application, Decision
 from candidate_feedback.settings import Settings
 from candidate_feedback.workflow.graph import FeedbackGraph
@@ -76,7 +76,7 @@ def run_batch(
         if len(cases) != len(selected):
             raise ValueError("Unknown batch case. Use an ID from B001 to B200.")
     tracker = InMemoryTracker({c.application_id: c.application() for c in cases})
-    provider = OllamaProvider(settings) if live else None
+    provider = ModelProvider(settings) if live else None
     metrics = WorkflowMetrics(len(cases))
     folder = settings.runtime_dir / f"batch-{uuid4().hex[:10]}"
     folder.mkdir(parents=True)

@@ -10,7 +10,7 @@ from langfuse import propagate_attributes
 from candidate_feedback.experiments.benchmark import benchmark_input
 from candidate_feedback.observability.metrics import WorkflowMetrics
 from candidate_feedback.observability.tracing import local_tracing
-from candidate_feedback.providers.ollama import OllamaProvider
+from candidate_feedback.providers.llm import ModelProvider
 from candidate_feedback.settings import Settings
 
 
@@ -70,13 +70,13 @@ def main():
     folder = Settings().runtime_dir / session
     folder.mkdir(parents=True)
     providers = [
-        OllamaProvider(
+        ModelProvider(
             Settings(
                 ollama_model="qwen3:8b",
                 ollama_host="http://127.0.0.1:11434",
                 evaluate_temperature=0.0,
                 evaluate_thinking=mode,
-            )
+            ).local_only()
         )
         for mode in [False, True]
     ]

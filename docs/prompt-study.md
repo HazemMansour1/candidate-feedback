@@ -1,11 +1,11 @@
 # Testing the feedback workflow
 
 Use the repository root. The input is fictional. Each run writes to a new
-folder under the configured runtime directory. No Google account is involved.
+folder under the configured runtime directory. No Gmail or Sheets account is involved.
 
 ## Full email previews
 
-Run these commands with Ollama and `qwen3:8b`. Neither connects to Google.
+These commands use Qwen3 8B by default. They follow the [provider settings](configuration.md#choose-a-provider-for-each-step) and can call Gemini. Neither saves or sends drafts.
 
 | Command | What to inspect |
 | --- | --- |

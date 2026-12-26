@@ -14,10 +14,16 @@ PROMPT = (Path(__file__).resolve().parents[1] / "prompts" / "agent.txt").read_te
 
 
 def agent_model():
+    settings = Settings()
+    if settings.agent_provider == "gemini":
+        from candidate_feedback.providers.gemini import GeminiAgent
+
+        return GeminiAgent(settings)
+
     from langchain_ollama import ChatOllama
 
     return ChatOllama(
-        model="qwen3:8b", base_url=str(Settings().ollama_host), temperature=0, reasoning=False
+        model="qwen3:8b", base_url=str(settings.ollama_host), temperature=0, reasoning=False
     )
 
 

@@ -15,7 +15,7 @@ from candidate_feedback.experiments.batch import run_batch
 from candidate_feedback.experiments.benchmark import benchmark, review_emails
 from candidate_feedback.experiments.demo import evaluate_samples, preview_demo, sanitize_samples
 from candidate_feedback.observability.tracing import local_tracing
-from candidate_feedback.providers.ollama import OllamaProvider
+from candidate_feedback.providers.llm import ModelProvider
 from candidate_feedback.schemas import DecisionChange
 from candidate_feedback.settings import Settings
 from candidate_feedback.workflow.graph import FeedbackGraph
@@ -64,27 +64,31 @@ def main() -> int:
     demo.add_argument(
         "--trace-content", action="store_true", help="Store fictional notes and drafts in Langfuse"
     )
-    demo.add_argument("--ollama", action="store_true", help="Use local Ollama for the workflow")
-    commands.add_parser("sanitize-samples", help="Test local Ollama on fictional interview notes")
+    commands.add_parser(
+        "sanitize-samples", help="Test the selected sanitizer on fictional interview notes"
+    )
     review = commands.add_parser(
-        "benchmark", help="Score the local evaluator on fictional feedback"
+        "benchmark", help="Score the selected evaluator on fictional feedback"
     )
     review.add_argument("--suite", choices=["benchmark", "replay", "holdout"], default="benchmark")
     batch = commands.add_parser("batch", help="Check 200 fictional decision changes")
-    batch.add_argument("--ollama", action="store_true", help="Run the full drafting workflow")
+    for command in (demo, batch):
+        inference = command.add_mutually_exclusive_group()
+        inference.add_argument("--ollama", action="store_true", help="Force local Ollama only")
+        inference.add_argument("--models", action="store_true", help="Use providers from .env")
     batch.add_argument("--case", action="append", help="Run one fictional ID, repeat for more")
     batch.add_argument("--langfuse", action="store_true", help="Trace live workflow metrics")
-    commands.add_parser("evaluate-samples", help="Review fixed fictional drafts with Ollama")
+    commands.add_parser("evaluate-samples", help="Review fixed fictional drafts")
     commands.add_parser("revise-samples", help="Revise rejected examples once and review again")
     writer = commands.add_parser(
         "preview-emails", help="Print four full emails without evaluation or delivery"
     )
-    writer.add_argument("--model", default="qwen3:8b", help="Local Ollama model")
+    writer.add_argument("--model", default="qwen3:8b", help="Model for Qwen steps only")
     full_review = commands.add_parser(
-        "review-emails", help="Review and repair fictional emails locally without delivery"
+        "review-emails", help="Review and repair fictional emails without delivery"
     )
-    full_review.add_argument("--model", default="qwen3:8b", help="Local Ollama model")
-    compose = commands.add_parser("compose-samples", help="Write local sample drafts with Ollama")
+    full_review.add_argument("--model", default="qwen3:8b", help="Model for Qwen steps only")
+    compose = commands.add_parser("compose-samples", help="Write local sample drafts")
     compose.add_argument(
         "--reframe", action="store_true", help="Try personal comments and blunt task feedback"
     )
@@ -130,7 +134,7 @@ def main() -> int:
                 check_connection(settings)
                 print("OK  Gemini key accepted. No interview data sent.")
             if args.ollama:
-                provider = OllamaProvider(settings)
+                provider = ModelProvider(settings.local_only())
                 print(
                     f"Checking {provider.model} locally. The first load may take a few minutes.",
                     flush=True,
@@ -138,33 +142,33 @@ def main() -> int:
                 provider.check_connection()
                 print(f"OK  Ollama {provider.model} returned a validated JSON response")
         elif args.command == "batch":
-            if args.langfuse and not args.ollama:
-                parser.error("batch --langfuse requires --ollama")
+            if args.langfuse and not (args.ollama or args.models):
+                parser.error("batch --langfuse requires --ollama or --models")
             with local_tracing(args.langfuse) as client:
                 return run_batch(
                     Path("examples/candidates_200.json"),
-                    Settings(),
-                    live=args.ollama,
+                    Settings().local_only() if args.ollama else Settings(),
+                    live=args.ollama or args.models,
                     case_ids=args.case,
                     langfuse=client,
                 )
         elif args.command == "benchmark":
-            return benchmark(Path("examples") / f"{args.suite}.json", OllamaProvider(Settings()))
+            return benchmark(Path("examples") / f"{args.suite}.json", ModelProvider(Settings()))
         elif args.command == "sanitize-samples":
-            sanitize_samples(Path("examples"), OllamaProvider(Settings()))
+            sanitize_samples(Path("examples"), ModelProvider(Settings()))
             return 0
         elif args.command in ("evaluate-samples", "revise-samples"):
             evaluate_samples(
                 Path("examples"),
-                OllamaProvider(Settings()),
+                ModelProvider(Settings()),
                 revise=args.command == "revise-samples",
             )
             return 0
         elif args.command == "review-emails":
-            provider = OllamaProvider(Settings(ollama_model=args.model))
+            provider = ModelProvider(Settings(ollama_model=args.model))
             return review_emails(Path("examples/full_review.json"), provider)
         elif args.command == "preview-emails":
-            provider = OllamaProvider(Settings(ollama_model=args.model))
+            provider = ModelProvider(Settings(ollama_model=args.model))
             samples = Path("examples/full_emails.json")
             for case in json.loads(samples.read_text(encoding="utf-8")):
                 draft = provider.generate_email(**case)
@@ -175,17 +179,20 @@ def main() -> int:
             preview_demo(
                 Path("examples"),
                 settings.runtime_dir / ("reframed-drafts" if args.reframe else "ollama-drafts"),
-                ollama=OllamaProvider(settings),
+                models=ModelProvider(settings),
                 reframe=args.reframe,
             )
             return 0
         elif args.command == "demo":
             settings = Settings()
+            if args.ollama:
+                settings = settings.local_only()
+            live = args.ollama or args.models
             with local_tracing(args.langfuse) as client:
                 preview_demo(
                     Path("examples"),
-                    settings.runtime_dir / ("graph-drafts" if args.ollama else "drafts"),
-                    ollama=OllamaProvider(settings) if args.ollama else None,
+                    settings.runtime_dir / ("graph-drafts" if live else "drafts"),
+                    models=ModelProvider(settings) if live else None,
                     diagram=args.diagram,
                     langfuse=client,
                     trace_content=args.trace_content,
@@ -201,7 +208,7 @@ def main() -> int:
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"Check failed. {exc}", file=sys.stderr)
         return 1
-    print("Offline only. No draft created or message sent.")
+    print("No draft created or message sent.")
     return 0
 
 

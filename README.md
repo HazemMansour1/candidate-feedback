@@ -31,12 +31,18 @@ then [nodes.py](src/candidate_feedback/workflow/nodes.py) for what each step doe
 | `cli.py`, `webhook.py` | Terminal commands and incoming rejection events |
 | `settings.py`, `schemas.py` | Local configuration and Pydantic data contracts |
 | [workflow/](src/candidate_feedback/workflow/) | LangGraph, state, revisions, fallback and email formatting |
-| [providers/](src/candidate_feedback/providers/) | Ollama, offline replay and the optional Gemini key check |
+| [providers/](src/candidate_feedback/providers/) | Offline replay and per-step Qwen or Gemini selection |
 | [prompts/](src/candidate_feedback/prompts/) | Instructions, examples and the shared fallback |
 | [google_workspace/](src/candidate_feedback/google_workspace/) | OAuth, MCP, Sheets and Gmail operations, restricted draft agent |
 | [local/](src/candidate_feedback/local/) | In-memory tracker and local draft files |
 | [observability/](src/candidate_feedback/observability/) | Metrics and optional [Langfuse](integrations/langfuse/README.md) traces |
 | [experiments/](src/candidate_feedback/experiments/) | Demos and benchmarks using [fictional inputs](examples/) |
+
+## Choose models
+
+Qwen runs locally by default. You can [choose Qwen or Gemini for each step](docs/configuration.md#choose-a-provider-for-each-step)
+and test the configuration with `uv run --no-sync candidate-feedback demo --models`.
+Selecting Gemini sends that step's input to Google. Use fictional examples for cloud testing.
 
 ## Which prompts run?
 

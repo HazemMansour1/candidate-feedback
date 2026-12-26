@@ -1,4 +1,4 @@
-"""Run the replay demo or inspect local model output on fictional applications."""
+"""Run the replay demo or inspect model output on fictional applications."""
 
 import json
 from pathlib import Path
@@ -10,7 +10,7 @@ from candidate_feedback.local.drafts import LocalDraftStore
 from candidate_feedback.local.tracker import InMemoryTracker
 from candidate_feedback.observability.metrics import WorkflowMetrics
 from candidate_feedback.observability.tracing import WorkflowTrace
-from candidate_feedback.providers.ollama import OllamaProvider
+from candidate_feedback.providers.llm import ModelProvider
 from candidate_feedback.providers.replay import ReplayProvider
 from candidate_feedback.schemas import Application, EmailDraft
 from candidate_feedback.workflow.graph import FeedbackGraph
@@ -27,7 +27,7 @@ def load_applications(path: Path) -> dict[str, Application]:
     return applications
 
 
-def sanitize_samples(examples: Path, provider: OllamaProvider) -> None:
+def sanitize_samples(examples: Path, provider: ModelProvider) -> None:
     """Inspect extraction on every fictional row independently of draft eligibility."""
     applications = load_applications(examples / "applications.json")
     print(
@@ -47,7 +47,7 @@ def sanitize_samples(examples: Path, provider: OllamaProvider) -> None:
         print(f"  Removed   {len(feedback.flagged_notes_removed)}")
 
 
-def evaluate_samples(examples: Path, provider: OllamaProvider, *, revise: bool = False) -> None:
+def evaluate_samples(examples: Path, provider: ModelProvider, *, revise: bool = False) -> None:
     """Review fictional drafts and optionally try one revision per rejection."""
     cases = json.loads((examples / "evaluations.json").read_text(encoding="utf-8"))
     matches = revised = approved = 0
@@ -84,13 +84,13 @@ def preview_demo(
     examples: Path,
     drafts_dir: Path,
     *,
-    ollama: OllamaProvider | None = None,
+    models: ModelProvider | None = None,
     reframe: bool = False,
     diagram: bool = False,
     langfuse=None,
     trace_content: bool = False,
 ) -> None:
-    """Run the same workflow for both local Qwen and offline replay."""
+    """Run the same workflow for both configured models and offline replay."""
     applications = load_applications(
         examples / ("reframing.json" if reframe else "applications.json")
     )
@@ -107,14 +107,14 @@ def preview_demo(
     if not reject_ids.issubset(applications):
         raise ValueError("The demo edits do not match the example applications")
     tracker = InMemoryTracker(applications)
-    provider = ollama or ReplayProvider(examples / "feedback.json")
+    provider = models or ReplayProvider(examples / "feedback.json")
     drafts = LocalDraftStore(drafts_dir)
     graph = FeedbackGraph(tracker=tracker, provider=provider, drafts=drafts)
     if diagram:
         Path("docs").mkdir(exist_ok=True)
         Path("docs/workflow.png").write_bytes(graph._graph.get_graph().draw_mermaid_png())
     metrics = WorkflowMetrics(received=len(applications))
-    mode = ollama.model if ollama else "Offline demo"
+    mode = models.model if models else "Offline demo"
     print(f"LangGraph | {mode} | Fictional applications and local drafts", flush=True)
     for app_id in applications:
         if app_id in reject_ids:
@@ -125,8 +125,8 @@ def preview_demo(
         observer = (
             WorkflowTrace(langfuse, trace_content=trace_content, mode=mode) if langfuse else None
         )
-        if ollama:
-            ollama.metrics = metrics
+        if models:
+            models.metrics = metrics
         start = perf_counter()
         try:
             state = graph.run(change.model_dump(), thread_id=f"demo:{app_id}", observer=observer)
@@ -135,8 +135,8 @@ def preview_demo(
             print(metrics.summary(mode), flush=True)
             raise
         finally:
-            if ollama:
-                ollama.metrics = None
+            if models:
+                models.metrics = None
         metrics.record(state, perf_counter() - start)
         if state["outcome"] == "skip":
             print(

@@ -18,7 +18,7 @@ without contacting the configured services.
 | --- | --- | --- |
 | `FEEDBACK_RUNTIME_DIR` | `runs` | Parent directory for local demo drafts and the temporary SQLite check |
 | `FEEDBACK_OLLAMA_HOST` | `http://127.0.0.1:11434` | Local Ollama endpoint on the same machine |
-| `FEEDBACK_OLLAMA_MODEL` | `qwen3:4b` | Local model for the connection check, sanitization and writing |
+| `FEEDBACK_OLLAMA_MODEL` | `qwen3:4b` | Ollama model for checks and the four feedback steps |
 | `FEEDBACK_SHEET_TAB` | `Applications` | Reserved setting. The current integration requires Applications |
 
 ## Environment choices
@@ -31,9 +31,46 @@ without contacting the configured services.
   for reproducible development. Use `uv run --no-sync` after installation to
   keep the current environment unchanged.
 
+## Choose a provider for each step
+
+Use `qwen` for Ollama or `gemini` for Google AI Studio. All five default to
+`qwen`. For example, to have Gemini review Qwen drafts, edit the existing
+entries in the project-root `.env` and restart the command or webhook.
+
+```dotenv
+FEEDBACK_SANITIZE_PROVIDER=qwen
+FEEDBACK_GENERATE_PROVIDER=qwen
+FEEDBACK_EVALUATE_PROVIDER=gemini
+FEEDBACK_REVISE_PROVIDER=qwen
+FEEDBACK_AGENT_PROVIDER=qwen
+FEEDBACK_GEMINI_MODEL=gemini-3.1-flash-lite
+```
+
+**Privacy.** Use fictional inputs for cloud tests. Gemini receives the input
+of each selected step. The sanitizer receives raw notes, so keep it local for
+private interviews. Writing uses the role and sanitized evidence. Review adds
+the email and revision adds the review instructions. The application keeps
+the greeting and signature local. The agent sees only tool definitions and
+status results. Its local model remains `qwen3:8b`. Each provider uses the
+same four restricted tools. A failure stops processing without switching to
+another provider. The neutral template makes no model request.
+
+- `uv run --no-sync candidate-feedback demo` uses offline replay.
+- `uv run --no-sync candidate-feedback demo --models` follows the settings.
+- `uv run --no-sync candidate-feedback batch --models --case B041` tests one
+  fictional application. Both commands with `--models` save files locally.
+- `--ollama` on `demo` or `batch` forces all four feedback steps to stay local.
+- `google-run`, the webhook, previews, sample commands and benchmarks follow
+  the configured providers. The `--model` preview and review option selects
+  the local model only. The temperature and thinking studies stay local.
+
+Temperatures apply per step to both providers. `FEEDBACK_EVALUATE_THINKING`
+controls the local evaluator only. An edit can trigger another evaluation,
+so rechecks also consume quota when the evaluator is set to Gemini.
+
 ## Optional Gemini key
 
-Only `check --gemini` uses the key. The live workflow still uses Ollama.
+A key is needed only for Gemini requests.
 
 1. Sign in to [Google AI Studio](https://aistudio.google.com/apikey) with your
    project account. If needed, use **Dashboard → Projects → Import projects**.

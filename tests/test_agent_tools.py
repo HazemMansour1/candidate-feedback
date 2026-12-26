@@ -166,3 +166,40 @@ def test_agent_lookup_failure_is_not_a_skip(run):
     google.check_existing_draft.side_effect = TimeoutError()
     assert simulate(ctx, [CHECK], [LOOKUP]) == ("needs_review", [CHECK, LOOKUP])
     google.create_draft.assert_not_awaited()
+
+
+@pytest.mark.parametrize("invalid", [False, True])
+def test_gemini_agent_uses_same_tool_guards(run, monkeypatch, invalid):
+    from candidate_feedback.providers import gemini
+
+    ctx, _ = run
+    monkeypatch.setenv("FEEDBACK_AGENT_PROVIDER", "gemini")
+    sequence = [CHECK, LOOKUP, CREATE, MARK]
+    requests = []
+
+    def request(settings, body):
+        assert "Private notes" not in str(body)
+        assert "sam@example.com" not in str(body)
+        assert "Hi Sam" not in str(body)
+        assert [d["name"] for d in body["tools"][0]["functionDeclarations"]] == sequence
+        if requests:
+            assert body["contents"][-2]["parts"][0]["thoughtSignature"] == "signed"
+            assert body["contents"][-1]["parts"][0]["functionResponse"]["id"] == str(len(requests))
+        name = CREATE if invalid else sequence[len(requests)]
+        requests.append(body)
+        return [
+            {
+                "functionCall": {"name": name, "id": str(len(requests)), "args": {}},
+                "thoughtSignature": "signed",
+            }
+        ], {}
+
+    monkeypatch.setattr(gemini, "_request", request)
+    outcome, calls = asyncio.run(run_agent(ctx, "sheets", "gmail"))
+    if invalid:
+        assert (outcome, calls) == ("needs_review", [])
+        google.create_draft.assert_not_awaited()
+    else:
+        assert (outcome, calls) == ("completed", sequence)
+        google.create_draft.assert_awaited_once()
+        google.mark_created.assert_awaited_once()

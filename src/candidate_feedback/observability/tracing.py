@@ -182,37 +182,53 @@ class WorkflowTrace(BaseCallbackHandler):
             span.end()
 
 
-def traced_chat(client, **request):
-    """Attach each actual Ollama request to the current LangGraph node."""
+@contextmanager
+def trace_generation(name, model, parameters, messages):
+    """Record one model call, with optional redacted demo content and no credentials."""
     callbacks = ensure_config().get("callbacks")
     for observer in getattr(callbacks, "handlers", ()):
         if isinstance(observer, WorkflowTrace) and callbacks.parent_run_id in observer.spans:
             break
     else:
-        return client.chat(**request)
+        yield lambda *_: None
+        return
 
     _, parent = observer.spans[callbacks.parent_run_id]
     generation = parent.start_observation(
-        name="ollama.chat",
+        name=name,
         as_type="generation",
-        model=request["model"],
-        model_parameters={**request["options"], "think": request["think"]},
-        input=observer._redact(request["messages"]) if observer.trace_content else None,
+        model=model,
+        model_parameters=parameters,
+        input=observer._redact(messages) if observer.trace_content else None,
     )
-    try:
-        result = client.chat(**request)
+
+    def finish(text, prompt_tokens, response_tokens):
         usage = {
-            key: count
-            for key, count in (("input", result.prompt_eval_count), ("output", result.eval_count))
-            if isinstance(count, int)
+            k: v
+            for k, v in (("input", prompt_tokens), ("output", response_tokens))
+            if isinstance(v, int)
         }
         generation.update(
             usage_details=usage,
-            output=observer._redact(result.message.content) if observer.trace_content else None,
+            output=observer._redact(text) if observer.trace_content else None,
         )
-        return result
+
+    try:
+        yield finish
     except Exception:
         generation.update(level="ERROR")
         raise
     finally:
         generation.end()
+
+
+def traced_chat(client, **request):
+    with trace_generation(
+        "ollama.chat",
+        request["model"],
+        {**request["options"], "think": request["think"]},
+        request["messages"],
+    ) as finish:
+        result = client.chat(**request)
+        finish(result.message.content, result.prompt_eval_count, result.eval_count)
+        return result

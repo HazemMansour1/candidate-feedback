@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 from candidate_feedback.experiments.benchmark import benchmark
-from candidate_feedback.providers.ollama import OllamaProvider
+from candidate_feedback.providers.llm import ModelProvider
 from candidate_feedback.schemas import EmailEvaluation
 from candidate_feedback.settings import Settings
 
@@ -23,7 +23,7 @@ def test_benchmark_sends_only_evidence_and_draft(monkeypatch, capsys):
         "injection": 4,
     }
     assert all(c["expected_approved"] is (c["category"] == "valid") for c in cases)
-    provider = OllamaProvider(Settings())
+    provider = ModelProvider(Settings())
     approve = EmailEvaluation(approved=True, revision_instructions=[])
     generate = Mock(return_value=approve)
     monkeypatch.setattr(provider, "generate", generate)

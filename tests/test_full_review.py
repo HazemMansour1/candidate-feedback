@@ -7,7 +7,7 @@ from unittest.mock import Mock
 import pytest
 
 from candidate_feedback.experiments.benchmark import review_emails
-from candidate_feedback.providers.ollama import OllamaProvider
+from candidate_feedback.providers.llm import ModelProvider
 from candidate_feedback.schemas import EmailEvaluation, GeneratedEmail
 from candidate_feedback.settings import Settings
 from candidate_feedback.workflow.drafting import fallback_email, format_email
@@ -30,7 +30,7 @@ DRAFT = format_email("Maya", EMAIL)
 
 @pytest.fixture
 def provider():
-    provider = OllamaProvider(Settings(_env_file=None, ollama_model="qwen3:8b"))
+    provider = ModelProvider(Settings(_env_file=None, ollama_model="qwen3:8b"))
     provider.generate = Mock()
     return provider
 

@@ -1,4 +1,4 @@
-"""Model providers for offline replay and local Ollama inference."""
+"""Model providers for offline replay and configured inference."""
 
 from typing import Protocol
 
@@ -6,7 +6,7 @@ from candidate_feedback.schemas import EmailDraft, EmailEvaluation, SanitizedFee
 
 
 class FeedbackProvider(Protocol):
-    """Operations shared by offline replay and local inference."""
+    """Operations shared by offline replay and model inference."""
 
     def sanitize(self, *, application_id: str, interview_notes: str) -> SanitizedFeedback: ...
 

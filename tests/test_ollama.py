@@ -14,7 +14,7 @@ from candidate_feedback.experiments.demo import load_applications
 from candidate_feedback.local.drafts import LocalDraftStore
 from candidate_feedback.local.tracker import InMemoryTracker
 from candidate_feedback.observability.tracing import WorkflowTrace
-from candidate_feedback.providers.ollama import PROMPTS, OllamaProvider
+from candidate_feedback.providers.llm import PROMPTS, ModelProvider
 from candidate_feedback.schemas import EmailDraft, EmailEvaluation, SanitizedFeedback
 from candidate_feedback.settings import Settings
 from candidate_feedback.workflow.drafting import editable_email
@@ -133,7 +133,7 @@ def test_revision_skips_approved_or_empty_evidence(settings, monkeypatch):
     inputs = dict(
         first_name="Omar", position="Data Analyst", strengths=[], growth_areas=[], draft=draft
     )
-    provider = OllamaProvider(settings)
+    provider = ModelProvider(settings)
     approved = EmailEvaluation(approved=True, revision_instructions=[])
     assert provider.revise_email(**inputs, evaluation=approved) == draft
     rejected = EmailEvaluation(approved=False, revision_instructions=["Remove unsupported praise."])
@@ -152,7 +152,7 @@ def test_rebuild_broken_draft_uses_only_available_evidence(
         email_subject="Your Support Specialist application",
         email_body="Another applicant had more experience.",
     )
-    revised = OllamaProvider(settings).revise_email(
+    revised = ModelProvider(settings).revise_email(
         first_name="Jules",
         position="Support Specialist",
         strengths=["Explained the policy clearly."] if has_strength else [],
@@ -175,7 +175,7 @@ def test_rebuild_broken_draft_uses_only_available_evidence(
 
 def test_modified_neutral_draft_cannot_gain_an_invented_reason(settings, monkeypatch):
     monkeypatch.setitem(sys.modules, "ollama", None)
-    provider = OllamaProvider(settings)
+    provider = ModelProvider(settings)
     inputs = dict(first_name="Eli", position="Support Specialist", strengths=[], growth_areas=[])
     neutral = provider.generate_email(**inputs)
     assert provider.evaluate_email(**inputs, draft=neutral).approved
@@ -190,14 +190,14 @@ def test_modified_neutral_draft_cannot_gain_an_invented_reason(settings, monkeyp
 def test_custom_local_settings(settings, monkeypatch):
     monkeypatch.setenv("FEEDBACK_OLLAMA_MODEL", "gemma3:4b")
     monkeypatch.setenv("FEEDBACK_OLLAMA_HOST", "http://localhost:12345")
-    provider = OllamaProvider(Settings())
+    provider = ModelProvider(Settings())
     assert provider.host == "http://localhost:12345"
     assert provider.model == "gemma3:4b"
 
 
 def test_remote_endpoint_is_rejected(settings):
     with pytest.raises(ValueError, match="loopback"):
-        OllamaProvider(Settings(ollama_host="https://example.com"))
+        ModelProvider(Settings(ollama_host="https://example.com"))
 
 
 def test_missing_sdk_keeps_offline_check_available(settings, monkeypatch):
@@ -205,14 +205,14 @@ def test_missing_sdk_keeps_offline_check_available(settings, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["candidate-feedback", "check"])
     assert main() == 0
     with pytest.raises(RuntimeError, match="--extra integrations"):
-        OllamaProvider(settings).check_connection()
+        ModelProvider(settings).check_connection()
 
 
 @pytest.mark.parametrize("content", ["private text", "{}", '{"answer": 3}', '{"answer": "4"}'])
 def test_bad_response_is_rejected_without_echoing_content(settings, client, content):
     client.chat.return_value.message.content = content
     with pytest.raises(RuntimeError) as exc:
-        OllamaProvider(settings).check_connection()
+        ModelProvider(settings).check_connection()
     assert content not in str(exc.value)
 
 
@@ -228,7 +228,7 @@ def test_model_missing(settings, client):
 
     client.chat.side_effect = ResponseError("missing", status_code=404)
     with pytest.raises(RuntimeError, match="qwen3:4b not found"):
-        OllamaProvider(settings).check_connection()
+        ModelProvider(settings).check_connection()
 
 
 def test_slow_model_is_reported_as_a_timeout(settings, client):
@@ -236,7 +236,7 @@ def test_slow_model_is_reported_as_a_timeout(settings, client):
 
     client.chat.side_effect = ReadTimeout("timeout")
     with pytest.raises(RuntimeError, match="Ollama timed out"):
-        OllamaProvider(settings).check_connection()
+        ModelProvider(settings).check_connection()
 
 
 def test_sanitize_sends_only_notes_as_data(settings, client):
@@ -248,7 +248,7 @@ def test_sanitize_sends_only_notes_as_data(settings, client):
             "flagged_notes_removed": ["Too quiet."],
         }
     )
-    feedback = OllamaProvider(settings).sanitize(notes)
+    feedback = ModelProvider(settings).sanitize(notes)
     assert feedback.email_input() == {
         "strengths": ["Found a duplicate join key."],
         "growth_areas": [],
@@ -266,7 +266,7 @@ def test_only_flagged_remarks_use_neutral_draft(settings, client, remark):
     client.chat.return_value.message.content = json.dumps(
         {"safe_strengths": [], "safe_growth_areas": [], "flagged_notes_removed": [remark]}
     )
-    provider = OllamaProvider(settings)
+    provider = ModelProvider(settings)
     feedback = provider.sanitize(remark)
     draft = provider.generate_email(first_name="Sam", position="Analyst", **feedback.email_input())
     assert client.chat.call_count == 1
@@ -279,14 +279,14 @@ def test_job_related_observation_survives_phrase_overlap(settings, client):
     client.chat.return_value.message.content = json.dumps(
         {"safe_strengths": [observation], "safe_growth_areas": [], "flagged_notes_removed": []}
     )
-    feedback = OllamaProvider(settings).sanitize(observation)
+    feedback = ModelProvider(settings).sanitize(observation)
     assert feedback.safe_strengths == [observation]
     assert feedback.flagged_notes_removed == []
 
 
 def test_blank_notes_need_no_ollama(settings, monkeypatch):
     monkeypatch.setitem(sys.modules, "ollama", None)
-    result = OllamaProvider(settings).sanitize(" \n ")
+    result = ModelProvider(settings).sanitize(" \n ")
     assert result.email_input() == {"strengths": [], "growth_areas": []}
     assert result.flagged_notes_removed == []
 
@@ -300,7 +300,7 @@ def test_invented_feedback_is_rejected(settings, client):
         }
     )
     with pytest.raises(RuntimeError, match="absent from the interview notes"):
-        OllamaProvider(settings).sanitize("Explained caching clearly.")
+        ModelProvider(settings).sanitize("Explained caching clearly.")
     assert client.chat.call_count == 2
 
 
@@ -312,7 +312,7 @@ def test_source_mismatch_retries_with_original_notes_only(settings, client):
         )
         for text in ("Separate the layers.", notes)
     ]
-    result = OllamaProvider(settings).sanitize(notes)
+    result = ModelProvider(settings).sanitize(notes)
     assert result.safe_strengths == [notes]
     original, retry = client.chat.call_args_list
     assert retry.kwargs["messages"][1] == original.kwargs["messages"][1]
@@ -386,7 +386,7 @@ def omar_responses(client):
 
 
 def test_reviewer_and_reviser_only_receive_editable_text(settings, client):
-    provider = OllamaProvider(settings)
+    provider = ModelProvider(settings)
     inputs = dict(
         first_name="Omar",
         position="Data Analyst",
@@ -412,7 +412,7 @@ def test_reviewer_and_reviser_only_receive_editable_text(settings, client):
 def test_generations_match_real_requests(settings, omar_responses, tmp_path, detailed):
     tracker = InMemoryTracker(load_applications(EXAMPLES / "applications.json"))
     graph = FeedbackGraph(
-        tracker=tracker, provider=OllamaProvider(settings), drafts=LocalDraftStore(tmp_path)
+        tracker=tracker, provider=ModelProvider(settings), drafts=LocalDraftStore(tmp_path)
     )
     client = MagicMock()
     for app_id in ("A08", "A05"):
@@ -442,7 +442,7 @@ def test_generations_match_real_requests(settings, omar_responses, tmp_path, det
 def test_failed_generation_closes_without_exporting_error(settings, client, tmp_path):
     tracker = InMemoryTracker(load_applications(EXAMPLES / "applications.json"))
     graph = FeedbackGraph(
-        tracker=tracker, provider=OllamaProvider(settings), drafts=LocalDraftStore(tmp_path)
+        tracker=tracker, provider=ModelProvider(settings), drafts=LocalDraftStore(tmp_path)
     )
     observer = WorkflowTrace(MagicMock())
     client.chat.side_effect = ConnectionError("private message")
@@ -552,7 +552,7 @@ def test_ollama_graph_checkpoints_safe_feedback_and_receipt(settings, omar_respo
         graph = FeedbackGraph(
             saver,
             tracker=tracker,
-            provider=OllamaProvider(settings),
+            provider=ModelProvider(settings),
             drafts=LocalDraftStore(Path("drafts")),
         )
         state = graph.run(change.model_dump(), thread_id="demo:A08")
@@ -596,7 +596,7 @@ def test_reversal_during_extraction_skips_writing(settings, client, tmp_path):
 
     client.chat.side_effect = reverse_decision
     graph = FeedbackGraph(
-        tracker=tracker, provider=OllamaProvider(settings), drafts=LocalDraftStore(tmp_path)
+        tracker=tracker, provider=ModelProvider(settings), drafts=LocalDraftStore(tmp_path)
     )
     state = graph.run(change.model_dump(), thread_id="demo:A03")
     assert state["outcome"] == "skip"
@@ -622,7 +622,7 @@ def test_writer_sends_only_relevant_example(settings, client, strengths, growth_
     }
     email = response_email("Thank you for your work.")
     client.chat.return_value = chat_response(email)
-    draft = OllamaProvider(settings).generate_email(**data)
+    draft = ModelProvider(settings).generate_email(**data)
     assert editable_email(draft, "Omar").model_dump() == email
     system, user = client.chat.call_args.kwargs["messages"]
     scenario = (
@@ -636,7 +636,7 @@ def test_writer_sends_only_relevant_example(settings, client, strengths, growth_
 
 def test_no_observations_use_neutral_draft_without_ollama(settings, monkeypatch):
     monkeypatch.setitem(sys.modules, "ollama", None)
-    draft = OllamaProvider(settings).generate_email(
+    draft = ModelProvider(settings).generate_email(
         first_name="Eli", position="Support Specialist", strengths=[], growth_areas=[]
     )
     assert draft.email_body.startswith("Hello Eli,")
@@ -655,7 +655,7 @@ def test_no_observations_use_neutral_draft_without_ollama(settings, monkeypatch)
     ],
 )
 def test_invalid_layout_requests_revision_without_model(settings, client, body):
-    review = OllamaProvider(settings).evaluate_email(
+    review = ModelProvider(settings).evaluate_email(
         first_name="Omar",
         position="Data Analyst",
         strengths=["Found a duplicate join key."],
@@ -668,7 +668,7 @@ def test_invalid_layout_requests_revision_without_model(settings, client, body):
 
 @pytest.mark.parametrize("marker", ["[placeholder]", "other candidates", "not moving forward"])
 def test_draft_content_goes_to_full_reviewer(settings, client, marker):
-    provider = OllamaProvider(settings)
+    provider = ModelProvider(settings)
     inputs = dict(
         first_name="Omar",
         position="Data Analyst",
@@ -733,7 +733,7 @@ def test_ollama_uses_stage_settings_from_env(settings, client, monkeypatch, thin
         + f"FEEDBACK_EVALUATE_THINKING={thinking}\n",
         encoding="utf-8",
     )
-    provider = OllamaProvider(Settings())
+    provider = ModelProvider(Settings())
     notes = "Explained caching clearly."
     raw = {"safe_strengths": [notes], "safe_growth_areas": [], "flagged_notes_removed": []}
     edit = response_email("We appreciated your clear explanation of caching.", "Engineer")
@@ -779,7 +779,7 @@ def test_bad_temperature_is_rejected(monkeypatch, invalid):
 def test_full_email_is_one_independent_generation(settings, client, strengths, growth):
     body = ["Thanks for your time.", "We won't be moving forward.", "Wishing you the best."]
     client.chat.return_value = chat_response({"subject": "Your interview", "body": body})
-    draft = OllamaProvider(settings).generate_email(
+    draft = ModelProvider(settings).generate_email(
         first_name="Jo", position="Analyst", strengths=strengths, growth_areas=growth
     )
     client.chat.assert_called_once()

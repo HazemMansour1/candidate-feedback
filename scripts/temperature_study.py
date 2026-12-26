@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from candidate_feedback.experiments.benchmark import benchmark_input
 from candidate_feedback.observability.metrics import WorkflowMetrics
-from candidate_feedback.providers.ollama import OllamaProvider
+from candidate_feedback.providers.llm import ModelProvider
 from candidate_feedback.settings import Settings
 
 TEMPERATURES = (0.0, 0.1, 0.2, 0.3, 0.5, 0.7)
@@ -26,7 +26,7 @@ def run():
 
     settings = Settings()
     providers = [
-        OllamaProvider(Settings(evaluate_temperature=t, evaluate_thinking=False))
+        ModelProvider(Settings(evaluate_temperature=t, evaluate_thinking=False).local_only())
         for t in TEMPERATURES
     ]
     providers[0].check_connection()

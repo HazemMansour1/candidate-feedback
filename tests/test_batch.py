@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from candidate_feedback.experiments.batch import check_feedback, load_cases, run_batch
-from candidate_feedback.providers.ollama import OllamaProvider
+from candidate_feedback.providers.llm import ModelProvider
 from candidate_feedback.schemas import SanitizedFeedback
 from candidate_feedback.settings import Settings
 
@@ -64,7 +64,7 @@ def test_batch_isolates_a_failure_and_keeps_later_results(tmp_path, monkeypatch)
             safe_strengths=[], safe_growth_areas=[], flagged_notes_removed=[interview_notes]
         )
 
-    monkeypatch.setattr(OllamaProvider, "sanitize", sanitize)
+    monkeypatch.setattr(ModelProvider, "sanitize", sanitize)
     settings = Settings(runtime_dir=tmp_path)
     assert run_batch(DATA, settings, live=True, case_ids=["B001", "B002"]) == 1
     report = next(tmp_path.glob("batch-*/results.jsonl"))

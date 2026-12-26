@@ -4,7 +4,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from candidate_feedback.providers.ollama import OllamaProvider
+from candidate_feedback.providers.llm import ModelProvider
 from candidate_feedback.schemas import EmailDraft, GeneratedEmail
 from candidate_feedback.workflow.drafting import format_email
 
@@ -31,7 +31,7 @@ def benchmark_input(case: dict) -> dict:
     )
 
 
-def benchmark(path: Path, provider: OllamaProvider) -> int:
+def benchmark(path: Path, provider: ModelProvider) -> int:
     cases = json.loads(path.read_text(encoding="utf-8"))
     print(f"Evaluating {len(cases)} cases with {provider.model}", flush=True)
     counts = Counter()
@@ -83,9 +83,9 @@ def _review_cases(path: Path):
             yield inputs, flawed, change["issue"]
 
 
-def review_emails(path: Path, provider: OllamaProvider) -> int:
+def review_emails(path: Path, provider: ModelProvider) -> int:
     """Review blind, revise detected flaws once, then get a fresh verdict."""
-    print(f"Local full-email review with {provider.model}", flush=True)
+    print(f"Full-email review with {provider.model}", flush=True)
     valid = accepted = flawed = detected = passed = errors = 0
     for inputs, draft, issue in _review_cases(path):
         label = f"{inputs['first_name']} / {issue or 'acceptable'}"

@@ -4,7 +4,7 @@ import pytest
 
 from candidate_feedback.experiments.demo import preview_demo
 from candidate_feedback.observability.metrics import WorkflowMetrics, application_scores
-from candidate_feedback.providers.ollama import OllamaProvider
+from candidate_feedback.providers.llm import ModelProvider
 from candidate_feedback.settings import Settings
 
 
@@ -57,11 +57,11 @@ def test_interrupted_run_reports_progress_and_preserves_error(tmp_path, monkeypa
     def fail(**kwargs):
         raise RuntimeError("model failed")
 
-    provider = OllamaProvider(Settings())
+    provider = ModelProvider(Settings())
     monkeypatch.setattr(provider, "sanitize", fail)
     examples = Path(__file__).resolve().parents[1] / "examples"
     with pytest.raises(RuntimeError, match="model failed"):
-        preview_demo(examples, tmp_path, ollama=provider)
+        preview_demo(examples, tmp_path, models=provider)
     output = capsys.readouterr().out
     assert "8 received, 1 eligible, 1 skipped" in output
     assert "0 completed, 1 failed, 6 unprocessed" in output

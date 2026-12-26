@@ -6,7 +6,7 @@ from candidate_feedback.google_workspace.operations import find_application
 from candidate_feedback.google_workspace.tools import DraftContext
 from candidate_feedback.local.tracker import InMemoryTracker
 from candidate_feedback.providers import FeedbackProvider
-from candidate_feedback.providers.ollama import OllamaProvider
+from candidate_feedback.providers.llm import ModelProvider
 from candidate_feedback.schemas import Decision
 from candidate_feedback.settings import Settings
 from candidate_feedback.workflow.graph import FeedbackGraph
@@ -56,7 +56,7 @@ async def run_live(
 ) -> FeedbackState:
     """Use the previous decision when called by the edit trigger."""
     token = access_token()
-    provider = OllamaProvider(Settings())
+    provider = ModelProvider(Settings())
     try:
         async with (
             connect(SERVERS["Sheets"], token) as sheets,
