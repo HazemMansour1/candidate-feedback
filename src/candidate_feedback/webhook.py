@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import os
 import secrets
 from typing import Literal
 
@@ -63,7 +64,8 @@ def create_app() -> FastAPI:
     # One local worker. Reserve IDs before acknowledging overlapping edits.
     worker = asyncio.Lock()
     pending: set[str] = set()
-    review: set[str] = set()
+    # Preserve unresolved writes across a planned restart.
+    review = set(os.environ.get("FEEDBACK_REVIEW_IDS", "").split())
 
     async def process(event: RejectionEvent):
         key = event.application_id

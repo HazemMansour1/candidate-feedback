@@ -150,11 +150,15 @@ class FeedbackGraph:
         self, change: DecisionChange, *, observer: WorkflowTrace | None = None
     ) -> FeedbackState:
         """Run a live application without checkpointing private Google data."""
+        context = RunContext()
+        if observer and observer.trace_content:
+            observer.context = context
+            context.flagged_notes = []
         with tracing_context(enabled=False):
             return await self._graph.ainvoke(
                 {"change": change.model_dump()},
                 {"callbacks": [observer] if observer else []},
-                context=RunContext(),
+                context=context,
             )
 
     def snapshot(self, thread_id: str):

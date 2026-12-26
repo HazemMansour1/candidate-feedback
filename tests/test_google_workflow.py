@@ -89,3 +89,18 @@ def test_registered_draft_skips_before_generation(google):
     assert run(google)["outcome"] == "skip"
     google.sanitize.assert_not_called()
     workflow.run_agent.assert_not_awaited()
+
+
+@pytest.mark.parametrize("domain,visible", [("example.com", True), ("private.org", False)])
+def test_live_trace_content(google, domain, visible):
+    row, app = workflow.find_application.return_value
+    app.email = "jamie@" + domain
+    client = Mock()
+    observer = workflow.WorkflowTrace(client, trace_content=True)
+    asyncio.run(workflow.run_google("sheets", "gmail", "sheet", "A006", google, observer=observer))
+    exported = repr(client.mock_calls)
+    assert ("Clear dashboard." in exported) == visible
+    assert ("Hi [Candidate]" in exported) == visible
+    assert ("mark_draft_created" in exported) == visible
+    assert "Jamie" not in exported and "A006" not in exported
+    assert observer.context is None

@@ -102,8 +102,8 @@ def test_moved_row_blocks_creation(run):
     google.create_draft.assert_not_awaited()
 
 
-def simulate(ctx, *turns):
-    model = Mock()
+def simulate(ctx, *turns, model=None):
+    model = model or Mock()
     model.bind_tools.return_value.ainvoke = AsyncMock(
         side_effect=[
             AIMessage(
@@ -126,10 +126,14 @@ MARK = "mark_draft_created"
 
 def test_agent_completes_only_after_registration(run):
     ctx, _ = run
-    assert simulate(ctx, [CHECK], [LOOKUP], [CREATE], [MARK]) == (
+    model = Mock()
+    assert simulate(ctx, [CHECK], [LOOKUP], [CREATE], [MARK], model=model) == (
         "completed",
         [CHECK, LOOKUP, CREATE, MARK],
     )
+    turns = model.bind_tools.return_value.ainvoke.await_args_list
+    for turn, name in zip(turns, [CHECK, LOOKUP, CREATE, MARK], strict=True):
+        assert turn.args[0][-1].content.startswith(f"Call {name} now")
     google.mark_created.assert_awaited_once()
 
 

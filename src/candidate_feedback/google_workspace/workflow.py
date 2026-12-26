@@ -27,6 +27,12 @@ async def run_google(
     """Use a snapshot for generation. The agent rechecks Sheets before writing."""
     row, application = await find_application(sheets, spreadsheet_id, application_id)
 
+    if observer:
+        observer.live = True
+        observer.trace_content = observer.trace_content and application.email.endswith(
+            "@example.com"
+        )
+
     async def draft_agent(state, runtime):
         context = runtime.context
         approved = (
@@ -65,7 +71,15 @@ async def run_live(
             connect(SERVERS["Gmail"], token) as gmail,
         ):
             with local_tracing(provider.settings.live_langfuse) as client:
-                observer = WorkflowTrace(client, mode=provider.model) if client else None
+                observer = (
+                    WorkflowTrace(
+                        client,
+                        mode=provider.model,
+                        trace_content=provider.settings.live_trace_content,
+                    )
+                    if client
+                    else None
+                )
                 return await run_google(
                     sheets,
                     gmail,

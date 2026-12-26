@@ -52,6 +52,7 @@ class WorkflowTrace(BaseCallbackHandler):
     def __init__(self, client, *, trace_content=False, mode=None):
         self.client = client
         self.mode = mode
+        self.live = False
         self.trace_content = trace_content
         self.context: RunContext | None = None
         self.spans = {}
@@ -62,8 +63,35 @@ class WorkflowTrace(BaseCallbackHandler):
     ):
         if parent_run_id is None:
             self.root_id = run_id
-            name = "candidate-feedback-demo" if self.trace_content else "candidate-feedback"
+            name = (
+                "candidate-feedback-demo"
+                if self.trace_content and not self.live
+                else "candidate-feedback"
+            )
             self.spans[run_id] = (name, self.client.start_observation(name=name))
+        elif (
+            self.live
+            and self.context
+            and name in ("agent", "tools")
+            and self.spans.get(parent_run_id, (None,))[0] == "draft_agent"
+            and name == (metadata or {}).get("langgraph_node")
+        ):
+            _, parent = self.spans[parent_run_id]
+            messages = inputs.get("messages", [])
+            if name == "agent":
+                payload = [
+                    {
+                        "role": m.type,
+                        "content": m.content
+                        if m.type != "ai"
+                        else [c["name"] for c in m.tool_calls],
+                    }
+                    for m in messages
+                ]
+            else:
+                payload = {"tool": messages[-1].tool_calls[0]["name"], "arguments": {}}
+            child = parent.start_observation(name=name, input=self._redact(payload))
+            self.spans[run_id] = (name, child)
         elif (
             parent_run_id == self.root_id
             and name
@@ -73,12 +101,18 @@ class WorkflowTrace(BaseCallbackHandler):
             span = root.start_observation(name=name)
             self.spans[run_id] = (name, span)
             ctx = self.context
+            if ctx and name == "sanitize_feedback" and ctx.application:
+                notes = self._redact({"interview_notes": ctx.application.interview_notes})
+                root.update(input={**notes, "position": ctx.application.position})
+                span.update(input=notes)
+            if ctx and name == "evaluate_email":
+                span.update(input=self._redact(ctx.draft.email_content()))
             if ctx and name == "check_application":
                 fields = ("previous_decision", "decision", "feedback_status", "has_draft")
                 span.update(input={key: inputs["change"][key] for key in fields})
             if ctx and name == "neutral_fallback":
                 span.update(input={"revisions": inputs["revisions"], "reason": inputs["reason"]})
-            if ctx and name == "save_draft":
+            if ctx and name in ("save_draft", "draft_agent"):
                 span.update(input=self._redact(ctx.draft.email_content()))
             if ctx and name == "update_tracker":
                 span.update(
@@ -116,6 +150,16 @@ class WorkflowTrace(BaseCallbackHandler):
         ctx = self.context
         if not ctx:
             return
+        if name in ("agent", "tools"):
+            messages = data.get("messages", [])
+            if messages:
+                last = messages[-1]
+                value = [c["name"] for c in last.tool_calls] if name == "agent" else last.content
+                span.update(output=self._redact(value))
+            return
+        if name == "draft_agent":
+            span.update(output={key: data.get(key) for key in ("outcome", "reason", "tool_calls")})
+            return
         if name == "check_application" or data.get("outcome") == "skip":
             span.update(output={"outcome": data["outcome"], "reason": data["reason"]})
             return
@@ -136,6 +180,18 @@ class WorkflowTrace(BaseCallbackHandler):
             span.update(output={"draft_saved": bool(data.get("receipt"))})
         elif name == "update_tracker":
             span.update(output={"tracker_updated": True, "feedback_status": "Draft created"})
+        elif name == "candidate-feedback" and self.live:
+            span.update(
+                input=self._redact({**notes, "position": ctx.application.position}),
+                output=self._redact(
+                    {
+                        **ctx.draft.email_content(),
+                        "outcome": data.get("outcome"),
+                        "tool_calls": data.get("tool_calls", []),
+                        "revisions": data.get("revisions", 0),
+                    }
+                ),
+            )
         elif name == "candidate-feedback-demo" and data.get("receipt"):
             span.update(input=self._redact(notes), output=self._redact(ctx.draft.email_content()))
 
@@ -176,6 +232,8 @@ class WorkflowTrace(BaseCallbackHandler):
             self.context = None
         _, span = self.spans.pop(run_id, (None, None))
         if span is not None:
+            if self.live and self.trace_content:
+                span.update(output={"error_type": type(error).__name__})
             span.update(level="ERROR")
             if run_id == self.root_id:
                 self._score(span, {"workflow_completed": 0})

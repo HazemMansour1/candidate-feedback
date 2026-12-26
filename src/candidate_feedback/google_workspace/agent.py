@@ -8,6 +8,7 @@ from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode
 
 from candidate_feedback.google_workspace.tools import DraftContext, build_agent_tools
+from candidate_feedback.providers.gemini import GeminiAgent
 from candidate_feedback.settings import Settings
 
 PROMPT = (Path(__file__).resolve().parents[1] / "prompts" / "agent.txt").read_text(encoding="utf-8")
@@ -16,8 +17,6 @@ PROMPT = (Path(__file__).resolve().parents[1] / "prompts" / "agent.txt").read_te
 def agent_model():
     settings = Settings()
     if settings.agent_provider == "gemini":
-        from candidate_feedback.providers.gemini import GeminiAgent
-
         return GeminiAgent(settings)
 
     from langchain_ollama import ChatOllama
@@ -36,7 +35,13 @@ async def run_agent(context: DraftContext, sheets, gmail, *, model=None) -> tupl
     outcome = "needs_review"
 
     async def agent(state: MessagesState):
-        reply = await bound.ainvoke(state["messages"])
+        messages = state["messages"]
+        # Qwen can narrate the next step instead of emitting a tool call.
+        if not isinstance(bound, GeminiAgent):
+            name = sequence[len(calls)]
+            instruction = HumanMessage(f"Call {name} now with {{}}. Respond only with a tool call.")
+            messages = [*messages, instruction]
+        reply = await bound.ainvoke(messages)
         return {"messages": [reply]}
 
     def before_tool(state: MessagesState):
