@@ -45,6 +45,7 @@ def check_environment(settings: Settings) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("setup", help="Configure providers and optional integrations interactively")
     commands.add_parser("google-tools", help="List Gmail and Sheets MCP tools without calling them")
     live = commands.add_parser("google-run", help="Prepare one unsent Gmail draft from Sheets")
     live.add_argument("spreadsheet_id")
@@ -99,6 +100,10 @@ def main() -> int:
         parser.error("--trace-content requires --langfuse")
 
     try:
+        if args.command == "setup":
+            from candidate_feedback.setup import setup
+
+            return setup()
         if args.command == "google-run":
             from candidate_feedback.google_workspace.workflow import run_live
 

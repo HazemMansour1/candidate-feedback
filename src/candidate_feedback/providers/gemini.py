@@ -14,13 +14,17 @@ Response = TypeVar("Response", bound=BaseModel)
 MODELS = "https://generativelanguage.googleapis.com/v1beta/models"
 
 
-def _headers(settings: Settings) -> dict[str, str]:
+def validate_key(settings: Settings) -> None:
     if not settings.gemini_api_key:
         raise ValueError("Set GEMINI_API_KEY in your private .env or environment.")
     key = settings.gemini_api_key.get_secret_value().strip()
     if not key or not key.isascii() or not key.isprintable() or " " in key:
         raise ValueError("Invalid GEMINI_API_KEY format. Copy only the key value.")
-    return {"x-goog-api-key": key}
+
+
+def _headers(settings: Settings) -> dict[str, str]:
+    validate_key(settings)
+    return {"x-goog-api-key": settings.gemini_api_key.get_secret_value().strip()}
 
 
 def check_connection(settings: Settings) -> None:

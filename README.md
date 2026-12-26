@@ -7,6 +7,25 @@ an application **Rejected** in Google Sheets, the assistant filters the intervie
 notes, writes and reviews feedback, and prepares a Gmail draft. A recruiter edits
 and sends it. The assistant has no send action.
 
+## Guided setup
+
+From the cloned project, install [uv](https://docs.astral.sh/uv/) and run:
+
+```sh
+uv run candidate-feedback setup
+```
+
+Use the arrows and Enter to choose Gemini, Qwen, Hybrid or Demo. In Hybrid,
+use Space to toggle Gemini steps. The wizard can check the Gemini key and
+local model list without generating emails. Review before saving. Ctrl+C
+cancels. Demo leaves your settings untouched.
+
+The wizard updates provider overrides and the tracker and tracing settings.
+It preserves unrelated settings. An entered API key is stored in plaintext
+in the ignored `.env`. Gemini receives raw notes if you select it for sanitization.
+Use fictional data. Follow the printed install and sample commands. Google
+sign-in and local Langfuse startup remain separate.
+
 ## Try it offline
 
 From the project root, run these commands with [uv](https://docs.astral.sh/uv/).
