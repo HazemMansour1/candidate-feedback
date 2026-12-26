@@ -94,6 +94,15 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+cloud = [
+    { name = "fastapi" },
+    { name = "google-auth" },
+    { name = "google-auth-oauthlib" },
+    { name = "httpx" },
+    { name = "keyring" },
+    { name = "mcp" },
+    { name = "uvicorn" },
+]
 integrations = [
     { name = "fastapi" },
     { name = "google-auth" },
@@ -117,24 +126,25 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "fastapi", marker = "extra == 'integrations'", specifier = ">=0.115,<1" },
-    { name = "google-auth", marker = "extra == 'integrations'", specifier = ">=2.38,<3" },
-    { name = "google-auth-oauthlib", marker = "extra == 'integrations'", specifier = ">=1.2,<2" },
-    { name = "httpx", marker = "extra == 'integrations'", specifier = ">=0.28,<1" },
-    { name = "keyring", marker = "extra == 'integrations'", specifier = ">=25,<27" },
+    { name = "candidate-feedback", extras = ["cloud"], marker = "extra == 'integrations'" },
+    { name = "fastapi", marker = "extra == 'cloud'", specifier = ">=0.115,<1" },
+    { name = "google-auth", marker = "extra == 'cloud'", specifier = ">=2.38,<3" },
+    { name = "google-auth-oauthlib", marker = "extra == 'cloud'", specifier = ">=1.2,<2" },
+    { name = "httpx", marker = "extra == 'cloud'", specifier = ">=0.28,<1" },
+    { name = "keyring", marker = "extra == 'cloud'", specifier = ">=25,<27" },
     { name = "langchain-core", specifier = ">=1,<2" },
     { name = "langchain-ollama", marker = "extra == 'integrations'", specifier = ">=1,<2" },
     { name = "langfuse", marker = "extra == 'observability'", specifier = ">=4,<5" },
     { name = "langgraph", specifier = ">=1.0,<2" },
     { name = "langgraph-checkpoint-sqlite", specifier = ">=3,<5" },
     { name = "langsmith", specifier = ">=0.4,<1" },
-    { name = "mcp", marker = "extra == 'integrations'", specifier = ">=1.24,<2" },
+    { name = "mcp", marker = "extra == 'cloud'", specifier = ">=1.24,<2" },
     { name = "ollama", marker = "extra == 'integrations'", specifier = ">=0.6,<1" },
     { name = "pydantic", extras = ["email"], specifier = ">=2.10,<3" },
     { name = "pydantic-settings", specifier = ">=2.7,<3" },
-    { name = "uvicorn", marker = "extra == 'integrations'", specifier = ">=0.34,<1" },
+    { name = "uvicorn", marker = "extra == 'cloud'", specifier = ">=0.34,<1" },
 ]
-provides-extras = ["integrations", "observability"]
+provides-extras = ["cloud", "integrations", "observability"]
 
 [package.metadata.requires-dev]
 dev = [

@@ -19,7 +19,13 @@ def agent_model():
     if settings.agent_provider == "gemini":
         return GeminiAgent(settings)
 
-    from langchain_ollama import ChatOllama
+    try:
+        from langchain_ollama import ChatOllama
+    except ImportError:
+        raise RuntimeError(
+            "For a Qwen draft agent, run uv sync --locked --extra integrations "
+            "or set FEEDBACK_AGENT_PROVIDER=gemini."
+        ) from None
 
     return ChatOllama(
         model="qwen3:8b", base_url=str(settings.ollama_host), temperature=0, reasoning=False

@@ -25,8 +25,10 @@ without contacting the configured services.
 
 - `uv sync --locked` installs LangGraph, SQLite checkpointing, Pydantic,
   settings support, pytest and Ruff.
-- `uv sync --locked --extra integrations` also installs FastAPI, Uvicorn, the
-  MCP Python SDK and the Ollama client. No servers are started.
+- `uv sync --locked --extra cloud` adds Gemini and Google Workspace support
+  without installing the Ollama clients. The workflow still runs on your machine.
+- `uv sync --locked --extra integrations` includes the cloud dependencies plus
+  both Ollama clients for Qwen or hybrid setups. No servers are started.
 - The package targets Python 3.11 and newer. The repository selects 3.12
   for reproducible development. Use `uv run --no-sync` after installation to
   keep the current environment unchanged.
@@ -82,7 +84,7 @@ A key is needed only for Gemini requests.
 3. In the private project-root `.env`, put the key after `GEMINI_API_KEY=`.
    Keep `.env.example` blank. Git ignores `.env`, but the file is plain text
    and a sync service can copy it.
-4. From the project root with the integrations extra installed, run
+4. From the project root with the cloud or integrations extra installed, run
    `uv run --no-sync candidate-feedback check --gemini`. The command requests
    Google's model list using the key in a request header. It sends no candidate
    data and makes no model generation request.

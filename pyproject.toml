@@ -20,16 +20,19 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-integrations = [
+cloud = [
     "fastapi>=0.115,<1",
     "google-auth>=2.38,<3",
     "google-auth-oauthlib>=1.2,<2",
     "httpx>=0.28,<1",
     "keyring>=25,<27",
-    "langchain-ollama>=1,<2",
     "mcp>=1.24,<2",
-    "ollama>=0.6,<1",
     "uvicorn>=0.34,<1",
+]
+integrations = [
+    "candidate-feedback[cloud]",
+    "langchain-ollama>=1,<2",
+    "ollama>=0.6,<1",
 ]
 observability = [
     "langfuse>=4,<5",

@@ -19,6 +19,22 @@ uv run --no-sync candidate-feedback demo
 The demo uses fictional data and saved model responses. Open the five unsent
 emails in `runs/drafts/`. No model download or Google account is needed.
 
+## Try Gemini without Ollama
+
+Install [uv](https://docs.astral.sh/uv/) and run `uv sync --locked --extra cloud`.
+In a private `.env`, set `FEEDBACK_PROVIDER=gemini` and add your
+[Gemini API key](docs/configuration.md#optional-gemini-key) as `GEMINI_API_KEY`.
+Remove any step-specific provider overrides for this mode.
+
+```sh
+uv run --no-sync candidate-feedback check --gemini
+uv run --no-sync candidate-feedback batch --models --case B041
+```
+
+The check lists models. The sample sends fictional interview data to Google,
+uses API quota and saves the draft locally. Live Sheets and Gmail access
+requires [separate authorization](integrations/google_sheets/README.md).
+
 ## Where to start reading
 
 Follow one application from [the webhook](src/candidate_feedback/webhook.py)

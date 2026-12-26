@@ -28,7 +28,7 @@ def check_connection(settings: Settings) -> None:
     try:
         import httpx
     except ImportError:
-        raise RuntimeError("Install the integrations extra to check Gemini.") from None
+        raise RuntimeError("Install the cloud extra to check Gemini.") from None
 
     try:
         response = httpx.get(
@@ -50,7 +50,7 @@ def _request(settings: Settings, body: dict) -> tuple[list, dict]:
     try:
         import httpx
     except ImportError:
-        raise RuntimeError("Install the integrations extra to use Gemini.") from None
+        raise RuntimeError("Install the cloud extra to use Gemini.") from None
     try:
         response = httpx.post(
             f"{MODELS}/{settings.gemini_model}:generateContent",

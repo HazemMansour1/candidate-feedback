@@ -1,13 +1,14 @@
 """Exercise the agent boundary without touching Google."""
 
 import asyncio
+import sys
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 from langchain_core.messages import AIMessage
 
 from candidate_feedback.google_workspace import operations as google
-from candidate_feedback.google_workspace.agent import run_agent
+from candidate_feedback.google_workspace.agent import agent_model, run_agent
 from candidate_feedback.google_workspace.tools import DraftContext, build_agent_tools
 from candidate_feedback.schemas import Application, DraftReceipt, EmailDraft
 
@@ -173,11 +174,15 @@ def test_agent_lookup_failure_is_not_a_skip(run):
 
 
 @pytest.mark.parametrize("invalid", [False, True])
-def test_gemini_agent_uses_same_tool_guards(run, monkeypatch, invalid):
+def test_gemini_agent_uses_same_tool_guards(run, monkeypatch, tmp_path, invalid):
     from candidate_feedback.providers import gemini
 
     ctx, _ = run
-    monkeypatch.setenv("FEEDBACK_AGENT_PROVIDER", "gemini")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("FEEDBACK_AGENT_PROVIDER", raising=False)
+    monkeypatch.setenv("FEEDBACK_PROVIDER", "gemini")
+    monkeypatch.setitem(sys.modules, "langchain_ollama", None)
+    monkeypatch.setitem(sys.modules, "ollama", None)
     sequence = [CHECK, LOOKUP, CREATE, MARK]
     requests = []
 
@@ -207,3 +212,10 @@ def test_gemini_agent_uses_same_tool_guards(run, monkeypatch, invalid):
         assert (outcome, calls) == ("completed", sequence)
         google.create_draft.assert_awaited_once()
         google.mark_created.assert_awaited_once()
+
+
+def test_missing_qwen_agent_dependency(monkeypatch):
+    monkeypatch.setenv("FEEDBACK_AGENT_PROVIDER", "qwen")
+    monkeypatch.setitem(sys.modules, "langchain_ollama", None)
+    with pytest.raises(RuntimeError, match="--extra integrations"):
+        agent_model()
