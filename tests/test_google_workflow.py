@@ -104,3 +104,55 @@ def test_live_trace_content(google, domain, visible):
     assert ("mark_draft_created" in exported) == visible
     assert "Jamie" not in exported and "A006" not in exported
     assert observer.context is None
+
+
+@pytest.mark.parametrize("visible", [True, False])
+def test_nested_draft_tools(google, monkeypatch, visible):
+    from langchain_core.messages import AIMessage
+
+    from candidate_feedback.google_workspace import agent, operations
+    from candidate_feedback.schemas import DraftReceipt
+
+    names = [
+        "check_application_status",
+        "check_existing_draft",
+        "create_gmail_draft",
+        "mark_draft_created",
+    ]
+    model = Mock()
+    model.bind_tools.return_value.ainvoke = AsyncMock(
+        side_effect=[
+            AIMessage(content="", tool_calls=[{"name": name, "args": {}, "id": name}])
+            for name in names
+        ]
+    )
+    monkeypatch.setattr(workflow, "run_agent", agent.run_agent)
+    monkeypatch.setattr(agent, "agent_model", lambda: model)
+    for method, result in {
+        "read_application": workflow.find_application.return_value[1],
+        "check_existing_draft": None,
+        "create_draft": DraftReceipt(draft_id="private-id"),
+        "verify_draft": None,
+        "mark_created": None,
+    }.items():
+        monkeypatch.setattr(operations, method, AsyncMock(return_value=result))
+    client = Mock()
+    root = client.start_observation.return_value
+    parent = Mock()
+    root.start_observation.side_effect = lambda name: parent if name == "draft_agent" else Mock()
+    children = [Mock() for _ in names]
+    parent.start_observation.side_effect = children
+    observer = workflow.WorkflowTrace(client, trace_content=visible)
+    result = asyncio.run(
+        workflow.run_google("sheets", "gmail", "sheet", "A006", google, observer=observer)
+    )
+    assert result["outcome"] == "completed"
+    assert [c.kwargs for c in parent.start_observation.call_args_list] == [
+        {"name": name, "as_type": "tool"} for name in names
+    ]
+    for child in children:
+        child.end.assert_called_once()
+        assert child.update.called == visible
+        assert "private-id" not in str(child.mock_calls)
+    if visible:
+        children[-1].update.assert_called_with(output="completed")

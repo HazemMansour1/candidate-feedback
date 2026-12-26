@@ -1,5 +1,6 @@
 """Local workflow timing and optional, selected fictional demo content."""
 
+import json
 import os
 import re
 from contextlib import contextmanager
@@ -47,7 +48,7 @@ def local_tracing(enabled: bool):
 
 
 class WorkflowTrace(BaseCallbackHandler):
-    """One graph invocation. Only direct node calls belong in the timeline."""
+    """One graph invocation. Trace workflow nodes and the restricted draft tools."""
 
     def __init__(self, client, *, trace_content=False, mode=None):
         self.client = client
@@ -69,29 +70,6 @@ class WorkflowTrace(BaseCallbackHandler):
                 else "candidate-feedback"
             )
             self.spans[run_id] = (name, self.client.start_observation(name=name))
-        elif (
-            self.live
-            and self.context
-            and name in ("agent", "tools")
-            and self.spans.get(parent_run_id, (None,))[0] == "draft_agent"
-            and name == (metadata or {}).get("langgraph_node")
-        ):
-            _, parent = self.spans[parent_run_id]
-            messages = inputs.get("messages", [])
-            if name == "agent":
-                payload = [
-                    {
-                        "role": m.type,
-                        "content": m.content
-                        if m.type != "ai"
-                        else [c["name"] for c in m.tool_calls],
-                    }
-                    for m in messages
-                ]
-            else:
-                payload = {"tool": messages[-1].tool_calls[0]["name"], "arguments": {}}
-            child = parent.start_observation(name=name, input=self._redact(payload))
-            self.spans[run_id] = (name, child)
         elif (
             parent_run_id == self.root_id
             and name
@@ -150,13 +128,6 @@ class WorkflowTrace(BaseCallbackHandler):
         ctx = self.context
         if not ctx:
             return
-        if name in ("agent", "tools"):
-            messages = data.get("messages", [])
-            if messages:
-                last = messages[-1]
-                value = [c["name"] for c in last.tool_calls] if name == "agent" else last.content
-                span.update(output=self._redact(value))
-            return
         if name == "draft_agent":
             span.update(output={key: data.get(key) for key in ("outcome", "reason", "tool_calls")})
             return
@@ -203,6 +174,37 @@ class WorkflowTrace(BaseCallbackHandler):
                 data_type="NUMERIC" if name == "revision_count" else "BOOLEAN",
                 metadata={"mode": self.mode} if self.mode else None,
             )
+
+    def on_tool_start(self, serialized, input_str, *, run_id, **kwargs):
+        # The nested agent graph sits between draft_agent and the tool callback.
+        if not self.live:
+            return
+        parent = next((s for n, s in self.spans.values() if n == "draft_agent"), None)
+        if parent is None:
+            return
+        name = serialized["name"]
+        span = parent.start_observation(name=name, as_type="tool")
+        self.spans[run_id] = (name, span)
+        if self.trace_content:
+            span.update(input={"arguments": {}})
+
+    def on_tool_end(self, output, *, run_id, **kwargs):
+        _, span = self.spans.pop(run_id, (None, None))
+        if span is None:
+            return
+        try:
+            result = output.content
+            if result.startswith("{"):
+                result = json.loads(result)
+            if result == "needs_review" or isinstance(result, dict) and "error" in result:
+                span.update(level="ERROR")
+            if self.trace_content:
+                span.update(output=result)
+        finally:
+            span.end()
+
+    def on_tool_error(self, error, *, run_id, **kwargs):
+        self.on_chain_error(error, run_id=run_id)
 
     def on_chain_end(self, outputs, *, run_id, **kwargs):
         name, span = self.spans.pop(run_id, (None, None))
