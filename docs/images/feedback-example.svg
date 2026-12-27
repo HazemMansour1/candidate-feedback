@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="904" viewBox="0 0 1100 904" role="img" aria-labelledby="title desc">
+  <title id="title">From interview notes to Lobna's draft</title>
+  <desc id="desc">The email recognizes Lobna's understanding of software principles, explains authentication and authorization in plain English, and omits the comment about her clothes.</desc>
+  <rect width="1100" height="904" rx="22" fill="#102d36"/>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <!-- The original interview notes -->
+    <g transform="translate(-6 218)">
+      <g fill="none" stroke="#80e5c4" stroke-width="2.2">
+        <rect x="42" y="43" width="24" height="22" rx="3"/>
+        <path d="M42 50h24M42 57h24M50 50v15"/>
+      </g>
+      <text x="80" y="60" font-size="16" font-weight="bold" letter-spacing="2" fill="#96e9ce">INTERVIEW NOTES</text>
+      <text x="42" y="125" font-size="34" font-weight="bold" fill="#ffffff">Lobna</text>
+      <text x="165" y="124" font-size="24" fill="#d4e4e7">QA Engineer</text>
+      <path d="M42 151H345" stroke="#39606a"/>
+      <g font-size="20" fill="#f5fbfb">
+        <text x="42" y="190">good understanding of software</text>
+        <text x="42" y="219">principles. She couldn't explain to</text>
+        <text x="42" y="248">me the difference between</text>
+        <text x="42" y="277">authentication and authorization.</text>
+      </g>
+      <g font-size="20" fill="#ffbfb1">
+        <text x="42" y="322">she didn't dress formal for the job</text>
+        <text x="42" y="351">which was required.</text>
+      </g>
+      <path d="M41 316H341M41 345H219" stroke="#ffbfb1" stroke-width="2"/>
+      <text x="42" y="395" font-size="17" letter-spacing=".4" fill="#a9c7ce">Personal remark left out of the draft</text>
+    </g>
+    <!-- One unsent, fictional email -->
+    <rect x="390" y="26" width="684" height="852" rx="16" fill="#fbfdfb"/>
+    <g fill="none" stroke="#11715e" stroke-width="2.2" stroke-linejoin="round">
+      <rect x="431" y="58" width="25" height="19" rx="3"/>
+      <path d="m432 60 11.5 9 11.5-9"/>
+    </g>
+    <text x="470" y="74" fill="#116450" font-size="16" font-weight="bold" letter-spacing="2">EMAIL DRAFT</text>
+    <rect x="931" y="50" width="105" height="35" rx="17.5" fill="#dbf5e9"/>
+    <circle cx="954" cy="67.5" r="4.5" fill="#138164"/>
+    <text x="969" y="73.5" font-size="17" font-weight="bold" fill="#116450">Unsent</text>
+    <g font-size="25" font-weight="bold" fill="#102d36">
+      <text x="431" y="115">Update regarding your application</text>
+      <text x="431" y="144">for the QA Engineer position</text>
+    </g>
+    <path d="M431 163H1036" stroke="#d2e0dc"/>
+    <g font-size="20" fill="#243e46">
+      <text x="431" y="198">Hi Lobna,</text>
+      <text x="431" y="242">Thank you for taking the time to meet with us recently. It was a</text>
+      <text x="431" y="270">pleasure to learn more about your background, and we were</text>
+      <text x="431" y="298">particularly impressed by your clear understanding of the core</text>
+      <text x="431" y="326">principles that guide how software is built and maintained.</text>
+      <text x="431" y="370">We're sorry to share that we won't be moving forward with your</text>
+      <text x="431" y="398">application for the QA Engineer position. We know how much time</text>
+      <text x="431" y="426">goes into preparing for a conversation like ours and that this may</text>
+      <text x="431" y="454">be hard news to receive.</text>
+      <text x="431" y="498">There was one detail from our discussion we thought might be</text>
+      <text x="431" y="526">helpful to share. When we talked about security, you weren't able</text>
+      <text x="431" y="554">to explain the difference between verifying who a user is and</text>
+      <text x="431" y="582">determining what that user is allowed to do within a system. This</text>
+      <text x="431" y="610">distinction is important for our team because it affects how we test</text>
+      <text x="431" y="638">the boundaries of access and security permissions</text>
+      <text x="431" y="666">in our applications.</text>
+      <text x="431" y="710">We truly appreciate the effort you put into the interview process.</text>
+      <text x="431" y="738">We wish you the very best of luck with your ongoing search and</text>
+      <text x="431" y="766">your next professional chapter.</text>
+      <text x="431" y="810">Warm regards,</text>
+      <text x="431" y="838">The Recruiting Team</text>
+    </g>
+  </g>
+  <circle cx="390" cy="452" r="29" fill="#85ebc9" stroke="#102d36" stroke-width="6"/>
+  <path d="M379 452h22m-9-9 9 9-9 9" fill="none" stroke="#102d36" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
