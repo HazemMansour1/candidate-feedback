@@ -15,24 +15,25 @@ From the cloned project, install [uv](https://docs.astral.sh/uv/) and run:
 uv run candidate-feedback setup
 ```
 
-Use the arrows and Enter to choose Gemini, Qwen, Hybrid or Demo. In Hybrid,
-use Space to toggle Gemini steps. The wizard can check the Gemini key and
-local model list without generating emails. Review before saving. Ctrl+C
-cancels. Demo leaves your settings untouched.
+On first run, uv creates the local `.venv/` and installs the base dependencies.
+Choose Gemini, Qwen or Hybrid. Enter your own Gemini key if prompted.
+For Hybrid, use Space to select the steps that use Gemini. The others use Ollama.
 
-The wizard updates provider overrides and the tracker and tracing settings.
-It preserves unrelated settings. An entered API key is stored in plaintext
-in the ignored `.env`. Gemini receives raw notes if you select it for sanitization.
-Use fictional data. For [Google setup](integrations/google_sheets/README.md),
-enter the tracker link, then verify your saved login or sign in via browser.
-Google verification happens before Langfuse setup. Cancelling the final save
-leaves `.env` untouched and keeps any new Google login. Follow the printed
-install and sample commands. For optional tracing, start Docker first.
+[Copy the tracker](https://docs.google.com/spreadsheets/d/1Ad-xTmuhgAOqgmBgk7bYp2d2LihW7paqYV-Bxe-Kuek/copy),
+then follow [Google setup](integrations/google_sheets/README.md) with your own
+Desktop OAuth JSON and Google account. Activate automation and pair your copy.
+Choose tracing preferences, review the settings and confirm to create `.env`.
+
+Setup starts fresh every time. If you agree to replace an existing `.env`,
+the wizard backs it up as `.env.backup-*` when saving. Keep both files private.
+They can contain plaintext API keys. Neither is tracked by Git. Cancelling keeps
+the current `.env` intact. Google sign-in and pairing are stored separately.
+Use fictional data for testing. Gemini receives raw notes if selected for sanitization.
 
 ## Start the live workflow
 
-After setup, install the dependencies printed by the wizard and complete the
-[one-time Apps Script setup](integrations/google_sheets/README.md#automatic-trigger).
+After setup, install the dependencies printed by the wizard and install
+[cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) on PATH.
 Run `uv run candidate-feedback start`. Wait for the ready message, then change
 one fictional application to **Rejected**. Review the draft in Gmail. Ctrl+C
 stops the tunnel and webhook. The next run updates the address automatically.

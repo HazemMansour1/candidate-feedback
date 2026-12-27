@@ -19,8 +19,14 @@ def wizard(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "argv", ["candidate-feedback", "setup"])
     monkeypatch.setattr(sys, "stdin", Mock(isatty=lambda: True))
     question = Mock()
-    for name in ("select", "confirm", "password", "text", "checkbox"):
+    for name in ("select", "confirm", "password", "text", "checkbox", "path"):
         monkeypatch.setattr(setup.ask, name, Mock(return_value=question))
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(setup.auth, "import_client", Mock())
+    monkeypatch.setattr(setup.auth, "interactive_login", Mock(return_value=True))
+    monkeypatch.setattr(setup.mcp, "verify_workspace", AsyncMock())
+    monkeypatch.setattr(setup, "find_spec", lambda _: True)
 
     def run(*answers):
         question.unsafe_ask.side_effect = answers
@@ -29,141 +35,103 @@ def wizard(monkeypatch, tmp_path):
     return run
 
 
-def test_demo_and_interrupt(wizard):
-    assert wizard("Demo") == 0
+def test_interrupt(wizard):
     assert wizard("Gemini", KeyboardInterrupt()) == 130
     assert not setup.ENV.exists()
 
 
-def test_cloud_replaces_overrides_and_keeps_other_settings(wizard, capsys, monkeypatch):
-    setup.ENV.write_text(
-        "# keep\nFEEDBACK_AGENT_PROVIDER=qwen\nFEEDBACK_GENERATE_TEMPERATURE=0.6\n"
-    )
-    check = Mock()
-    monkeypatch.setattr(setup.gemini, "check_connection", check)
-    assert wizard("Gemini", "fictional-secret", False, False, True, True) == 0
-    check.assert_called_once()
-    settings = Settings()
-    assert settings.generate_temperature == 0.6
-    assert settings.agent_provider == settings.sanitize_provider == "gemini"
-    assert "# keep" in setup.ENV.read_text()
-    assert settings.gemini_api_key.get_secret_value() == "fictional-secret"
-    assert "fictional-secret" not in capsys.readouterr().out
+TRACKER = "https://docs.google.com/spreadsheets/d/example12345/edit"
+GOOGLE = [TRACKER, "download.json"]
 
 
-def test_hybrid_reuses_key_and_configures_tracker(wizard, monkeypatch):
-    verify = Mock()
-    monkeypatch.setattr(setup, "_connect_google", verify)
-    setup.ENV.write_text("GEMINI_API_KEY=existing\nFEEDBACK_SANITIZE_PROVIDER=gemini\n")
-    link = "https://docs.google.com/spreadsheets/d/example12345/edit"
-    assert (
-        wizard("Hybrid", ["generate", "revise"], True, "qwen3:8b", True, link, True, False, True)
-        == 0
-    )
+@pytest.mark.parametrize("mode", ["Gemini", "Qwen", "Hybrid"])
+def test_clean_install(wizard, mode, capsys):
+    args = {
+        "Gemini": ["fictional-secret"],
+        "Qwen": ["qwen3:8b"],
+        "Hybrid": [["generate", "revise"], "fictional-secret", "qwen3:8b"],
+    }
+    previous = setup.auth.client_path()
+    previous.parent.mkdir(parents=True)
+    previous.write_text("unrelated")
+    assert wizard(mode, *args[mode], *GOOGLE, True, False, True) == 0
     settings = Settings()
-    assert settings.generate_provider == settings.revise_provider == "gemini"
-    assert settings.sanitize_provider == settings.agent_provider == "qwen"
-    verify.assert_called_once_with("example12345")
     assert settings.spreadsheet_id == "example12345" and settings.live_langfuse
-    setup.ask.password.assert_not_called()
+    assert settings.generate_provider == ("qwen" if mode == "Qwen" else "gemini")
+    assert settings.agent_provider == ("gemini" if mode == "Gemini" else "qwen")
+    assert setup.auth.client_path() != previous and previous.read_text() == "unrelated"
+    setup.auth.import_client.assert_called_once_with(setup.Path("download.json"))
+    setup.auth.interactive_login.assert_called_once_with()
+    setup.mcp.verify_workspace.assert_awaited_once_with("example12345", pair=True)
+    if mode == "Qwen":
+        setup.ask.password.assert_not_called()
+        assert settings.gemini_api_key is None
+    else:
+        assert settings.gemini_api_key.get_secret_value() == "fictional-secret"
+    assert "fictional-secret" not in capsys.readouterr().out
+    assert "Demo" not in [c.value for c in setup.ask.select.call_args.kwargs["choices"]]
 
 
-def test_qwen_does_not_ask_for_key(wizard):
-    assert wizard("Qwen", "qwen3:8b", False, False, False, True) == 0
-    assert Settings().ollama_model == "qwen3:8b"
-    setup.ask.password.assert_not_called()
+def test_existing_file_is_replaced_only_with_consent(wizard):
+    original = "GEMINI_API_KEY=old-key\nFEEDBACK_SANITIZE_PROVIDER=gemini\n"
+    setup.ENV.write_text(original)
+    assert wizard(False) == 0
+    assert setup.ENV.read_text() == original
+    assert wizard(True, "Gemini", "new-key", *GOOGLE, False, False, True) == 0
+    assert "old-key" not in setup.ENV.read_text()
+    assert "SANITIZE_PROVIDER" not in setup.ENV.read_text()
+    assert Settings().gemini_api_key.get_secret_value() == "new-key"
+    assert next(setup.ENV.parent.glob(".env.backup-*")).read_text() == original
 
 
 @pytest.mark.parametrize("action,code", [("cancel", 0), ("failure", 1)])
 def test_no_partial_save(wizard, monkeypatch, action, code):
     before = b"FEEDBACK_PROVIDER=qwen\r\n"
     setup.ENV.write_bytes(before)
-    check = Mock(side_effect=RuntimeError("Invalid key"))
-    monkeypatch.setattr(setup.gemini, "check_connection", check)
-    assert wizard("Gemini", "fake", False, False, action == "failure", False) == code
+    monkeypatch.setattr(setup.gemini, "check_connection", Mock(side_effect=RuntimeError("Invalid")))
+    assert wizard(True, "Gemini", "fake", *GOOGLE, False, action == "failure", False) == code
     assert setup.ENV.read_bytes() == before
-    assert not list(setup.ENV.parent.glob(".env.setup-*"))
+    assert not list(setup.ENV.parent.glob(".env.*"))
+    assert "FEEDBACK_GOOGLE_PROFILE" not in setup.os.environ
 
 
-@pytest.mark.parametrize("new", [True, False])
-def test_google_sign_in_and_reuse(wizard, monkeypatch, tmp_path, new):
-    target = tmp_path / "client.json"
-    if not new:
-        target.touch()
-    monkeypatch.setattr(setup.auth, "client_path", lambda: target)
-    copy = Mock()
-    login = Mock()
-    verify = AsyncMock()
-    monkeypatch.setattr(setup.auth, "import_client", copy)
-    monkeypatch.setattr(setup.auth, "interactive_login", login)
-    monkeypatch.setattr(setup.mcp, "verify_workspace", verify)
-    monkeypatch.setattr(setup, "find_spec", lambda name: True)
-    monkeypatch.setattr(setup.ask, "path", setup.ask.text)
-    answer = "download.json" if new else "reuse"
-    assert wizard("Qwen", "qwen3:8b", True, "example12345", answer, False, False, True) == 0
-    if new:
-        copy.assert_called_once_with(setup.Path("download.json"))
-        login.assert_called_once_with()
-    else:
-        copy.assert_not_called()
-        login.assert_not_called()
-    verify.assert_awaited_once_with("example12345")
+def test_google_failure(wizard):
+    setup.mcp.verify_workspace.side_effect = RuntimeError("Google check failed")
+    assert wizard("Qwen", "qwen3:8b", *GOOGLE) == 1
+    assert not setup.ENV.exists()
 
 
-def test_google_failure_keeps_previous_config(wizard, monkeypatch):
-    before = b"FEEDBACK_SPREADSHEET_ID=original1234\n"
-    setup.ENV.write_bytes(before)
-    connect = Mock()
-    monkeypatch.setattr(setup, "_connect_google", connect)
-    assert wizard("Qwen", "qwen3:8b", True, "another12345", False, False, False) == 0
-    connect.assert_called_once_with("another12345")
-    assert setup.ENV.read_bytes() == before
-    connect.reset_mock()
-    connect.side_effect = RuntimeError("Google check failed")
-    assert wizard("Qwen", "qwen3:8b", True, "another12345") == 1
-    connect.assert_called_once_with("another12345")
-    assert setup.ENV.read_bytes() == before
-
-
-def test_base_install_uses_cloud_extra(wizard, tmp_path, monkeypatch):
-    monkeypatch.setattr(setup.auth, "client_path", lambda: tmp_path)
+def test_base_install_uses_cloud_extra(wizard, monkeypatch):
     monkeypatch.setattr(setup, "find_spec", lambda name: None)
     run = Mock(return_value=Mock(returncode=0))
     monkeypatch.setattr(setup.subprocess, "run", run)
-    assert wizard("Qwen", "qwen3:8b", True, "another12345", "login", False, False, True) == 0
+    assert wizard("Qwen", "qwen3:8b", *GOOGLE, False, False, True) == 0
     cmd = run.call_args.args[0]
     assert "--isolated" in cmd and "cloud" in cmd
-    assert cmd[-4:] == ["google-auth", "--tracker", "another12345", "--login"]
+    assert cmd[-5:] == ["google-auth", "--pair", "--tracker", "example12345", "--login"]
 
 
-def test_cancel_then_retry(wizard, monkeypatch):
-    connect = Mock(side_effect=[False, True])
-    monkeypatch.setattr(setup, "_connect_google", connect)
-    assert (
-        wizard(
-            "Qwen", "qwen3:8b", True, "example12345", "Retry Google connection", False, False, True
-        )
-        == 0
-    )
-    assert connect.call_count == 2
-    assert Settings().spreadsheet_id == "example12345"
+@pytest.mark.parametrize("retry", [True, False])
+def test_cancel_or_retry(wizard, retry):
+    setup.auth.interactive_login.side_effect = [False, True]
+    assert wizard("Qwen", "qwen3:8b", *GOOGLE, retry, False, False, True) == 0
+    assert setup.ENV.exists() == retry
+    assert setup.auth.interactive_login.call_count == 1 + retry
 
 
-def test_cancel_then_local_or_exit(wizard, monkeypatch):
-    monkeypatch.setattr(setup, "_connect_google", Mock(return_value=False))
-    assert wizard("Qwen", "qwen3:8b", True, "example12345", "Exit without saving") == 0
+def test_conflicting_shell_key(wizard, monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "old")
+    assert wizard() == 1
+    setup.auth.interactive_login.assert_not_called()
     assert not setup.ENV.exists()
-    assert (
-        wizard(
-            "Qwen",
-            "qwen3:8b",
-            True,
-            "example12345",
-            "Continue with local drafts",
-            False,
-            False,
-            True,
-        )
-        == 0
-    )
-    assert not Settings().spreadsheet_id
+
+
+def test_profile_does_not_use_legacy_keys(wizard, monkeypatch):
+    from candidate_feedback.google_workspace import pairing
+
+    monkeypatch.setenv("FEEDBACK_GOOGLE_PROFILE", "a" * 32)
+    vault = Mock()
+    vault.get_password.return_value = None
+    assert pairing.saved_key(vault, "sheet") is None
+    vault.get_password.assert_called_once_with(pairing.SERVICE, "a" * 32 + ":sheet")
+    assert setup.auth.login_service() != setup.auth.SERVICE

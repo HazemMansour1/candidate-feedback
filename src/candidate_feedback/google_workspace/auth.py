@@ -2,11 +2,14 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import webbrowser
 from contextlib import contextmanager
 from pathlib import Path
+
+from dotenv import dotenv_values
 
 SCOPES = (
     "https://www.googleapis.com/auth/gmail.drafts.create",
@@ -16,9 +19,23 @@ SCOPES = (
 SERVICE = "candidate-feedback.google"
 
 
+def profile() -> str:
+    value = os.environ.get("FEEDBACK_GOOGLE_PROFILE")
+    if value is None:
+        value = dotenv_values(".env", interpolate=False).get("FEEDBACK_GOOGLE_PROFILE", "")
+    if value and not re.fullmatch("[0-9a-f]{32}", value):
+        raise ValueError("Invalid Google profile.")
+    return value or ""
+
+
+def login_service():
+    name = profile()
+    return f"{SERVICE}.{name}" if name else SERVICE
+
+
 def client_path() -> Path:
     root = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".config")
-    return root / "candidate-feedback" / "google" / "credentials.json"
+    return root / "candidate-feedback" / "google" / profile() / "credentials.json"
 
 
 def _desktop_client(path: Path):
@@ -95,7 +112,7 @@ def access_token() -> str:
 
     config = flow.client_config
     try:
-        refresh = vault.get_password(SERVICE, config["client_id"])
+        refresh = vault.get_password(login_service(), config["client_id"])
     except Exception:
         raise RuntimeError("Unable to read the OS credential store.") from None
     if not refresh:
@@ -113,7 +130,7 @@ def access_token() -> str:
         if not credentials.token or set(credentials.granted_scopes or SCOPES) != set(SCOPES):
             raise ValueError("Unexpected grant")
         if credentials.refresh_token and credentials.refresh_token != refresh:
-            vault.set_password(SERVICE, config["client_id"], credentials.refresh_token)
+            vault.set_password(login_service(), config["client_id"], credentials.refresh_token)
     except Exception:
         raise RuntimeError(
             "Google token refresh failed. Check access or run google-auth --login."
@@ -162,7 +179,7 @@ def configure_google(*, login: bool) -> None:
             SCOPES
         ):
             raise ValueError("Unexpected grant")
-        vault.set_password(SERVICE, credentials.client_id, credentials.refresh_token)
+        vault.set_password(login_service(), credentials.client_id, credentials.refresh_token)
     except Exception:
         raise RuntimeError(
             "Could not complete Google login. Check account, consent and OS credential store."

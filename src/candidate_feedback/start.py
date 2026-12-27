@@ -203,14 +203,15 @@ def start():
     try:
         settings = Settings()
         exe = _check(settings)
-        from candidate_feedback.webhook import ACCOUNT, SERVICE, credential_store
+        from candidate_feedback.google_workspace.auth import credential_store
+        from candidate_feedback.google_workspace.pairing import SERVICE, key_account, saved_key
 
         vault = credential_store()
-        token = vault.get_password(SERVICE, ACCOUNT)
+        token = saved_key(vault, settings.spreadsheet_id)
         if not token and sys.stdin.isatty():
             token = getpass("Enter the WEBHOOK_TOKEN from Apps Script (hidden): ")
             if re.fullmatch(r"[a-zA-Z0-9_-]{32,}", token):
-                vault.set_password(SERVICE, ACCOUNT, token)
+                vault.set_password(SERVICE, key_account(settings.spreadsheet_id), token)
             else:
                 raise ValueError("Use at least 32 random letters, digits, hyphens or underscores.")
         if not token or len(token) < 32:

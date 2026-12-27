@@ -23,11 +23,11 @@ def test_start_requires_tracker(monkeypatch):
 @pytest.fixture
 def services(monkeypatch):
     pytest.importorskip("fastapi")
-    from candidate_feedback import webhook
+    from candidate_feedback.google_workspace import auth
 
     vault = Mock()
     vault.get_password.return_value = TOKEN
-    monkeypatch.setattr(webhook, "credential_store", lambda: vault)
+    monkeypatch.setattr(auth, "credential_store", lambda: vault)
     sheet = Mock()
     sheet.call_tool = AsyncMock(return_value=Mock(isError=False))
     monkeypatch.setattr(start.mcp, "access_token", lambda: "test")

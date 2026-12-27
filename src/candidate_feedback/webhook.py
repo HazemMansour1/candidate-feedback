@@ -1,8 +1,6 @@
 """Local receiver for single Google Sheets rejection edits."""
 
 import asyncio
-import base64
-import hmac
 import logging
 import os
 import secrets
@@ -15,13 +13,12 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, model_validator
 
 from candidate_feedback.google_workspace.auth import credential_store
+from candidate_feedback.google_workspace.pairing import SERVICE, key_account, saved_key, sign
 from candidate_feedback.google_workspace.workflow import run_live
 from candidate_feedback.schemas import ApplicationId, Decision
 from candidate_feedback.settings import Settings
 
 logger = logging.getLogger("uvicorn.error")
-SERVICE = "candidate-feedback.webhook"
-ACCOUNT = "shared-secret"
 
 
 class RejectionEvent(BaseModel):
@@ -36,11 +33,6 @@ class RejectionEvent(BaseModel):
         if self.previous_decision == self.decision:
             raise ValueError("Expected a new rejection")
         return self
-
-
-def sign(secret: str, message: bytes) -> str:
-    digest = hmac.digest(secret.encode(), message, "sha256")
-    return base64.b64encode(digest).decode("ascii")
 
 
 async def authenticated(request: Request, secret: str) -> bool:
@@ -62,7 +54,7 @@ async def authenticated(request: Request, secret: str) -> bool:
 
 def create_app() -> FastAPI:
     vault = credential_store()
-    secret = vault.get_password(SERVICE, ACCOUNT)
+    secret = saved_key(vault, Settings().spreadsheet_id)
     if not secret or len(secret) < 32:
         raise RuntimeError("Configure a webhook secret before starting the server.")
     app = FastAPI(openapi_url=None)
@@ -133,8 +125,10 @@ def main():
     import uvicorn
 
     vault = credential_store()
-    if vault.get_password(SERVICE, ACCOUNT) is None:
-        vault.set_password(SERVICE, ACCOUNT, secrets.token_urlsafe(32))
+    if not saved_key(vault, Settings().spreadsheet_id):
+        vault.set_password(
+            SERVICE, key_account(Settings().spreadsheet_id), secrets.token_urlsafe(32)
+        )
     uvicorn.run(create_app(), host="127.0.0.1", port=8000, access_log=False)
 
 

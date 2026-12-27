@@ -46,14 +46,17 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("start", help="Run the Google Sheets webhook and Cloudflare tunnel")
-    commands.add_parser("setup", help="Configure providers and optional integrations interactively")
+    commands.add_parser("setup", help="Set up models, Google Sheets and Gmail from scratch")
     commands.add_parser("google-tools", help="List Gmail and Sheets MCP tools without calling them")
     live = commands.add_parser("google-run", help="Prepare one unsent Gmail draft from Sheets")
     live.add_argument("spreadsheet_id")
     live.add_argument("application_id")
     google = commands.add_parser("google-auth", help="Check local Google OAuth configuration")
     google.add_argument("--login", action="store_true", help="Sign in and store a refresh token")
-    google.add_argument("--tracker", help="Verify Gmail tools and read only the tracker headers")
+    google.add_argument("--pair", action="store_true", help="Pair a private template copy")
+    google.add_argument(
+        "--tracker", help="Verify Gmail tools and check tracker headers and pairing status"
+    )
     check = commands.add_parser("check", help="Verify the environment and SQLite recovery")
     check.add_argument("--ollama", action="store_true", help="Also test the local Ollama model")
     check.add_argument(
@@ -140,7 +143,7 @@ def main() -> int:
             if args.tracker:
                 from candidate_feedback.google_workspace.mcp import verify_workspace
 
-                asyncio.run(verify_workspace(args.tracker))
+                asyncio.run(verify_workspace(args.tracker, pair=args.pair))
             return 0
         if args.command == "check":
             settings = Settings()
