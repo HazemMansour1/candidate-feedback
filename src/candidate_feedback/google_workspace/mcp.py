@@ -55,3 +55,24 @@ async def discover() -> None:
             failures.append(f"{service}: {status or type(exc).__name__}")
     if failures:
         raise RuntimeError("MCP discovery failed. " + ", ".join(failures))
+
+
+async def verify_workspace(spreadsheet_id: str) -> None:
+    """Only inspect draft capabilities and the header row during setup."""
+    from candidate_feedback.google_workspace.operations import HEADERS, _read_values
+
+    token = access_token()
+    try:
+        async with asyncio.timeout(60):
+            tools = await list_tools(SERVERS["Gmail"], token)
+            async with connect(SERVERS["Sheets"], token) as sheets:
+                headers = await _read_values(sheets, spreadsheet_id, "A1:H1")
+    except Exception:
+        raise RuntimeError(
+            "Google check failed. Check MCP APIs, account access and the Applications tab."
+        ) from None
+    if not {"create_draft", "get_draft"}.issubset(tools):
+        raise RuntimeError("Gmail draft tools unavailable. Check Google permissions.")
+    if headers != [HEADERS]:
+        raise ValueError("Check Applications!A1:H1 against integrations/google_sheets/README.md.")
+    print("OK  Gmail draft tools available and Sheets tracker headers verified.")

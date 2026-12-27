@@ -1,6 +1,8 @@
 """Exercise OAuth without contacting Google or writing to a real password vault."""
 
 import json
+import subprocess
+from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -68,9 +70,11 @@ def test_login(client, vault, monkeypatch, capsys):
     response = SimpleNamespace(
         client_id="test", refresh_token="fake-token", granted_scopes=auth.SCOPES
     )
+    monkeypatch.setattr(auth, "_login_browser", lambda: "feedback-chrome")
     login = Mock(return_value=response)
     monkeypatch.setattr(type(auth.desktop_flow(client)), "run_local_server", login)
     auth.configure_google(login=True)
+    assert login.call_args.kwargs["browser"] == "feedback-chrome"
     assert login.call_args.kwargs["host"] == "127.0.0.1"
     vault.set_password.assert_called_once_with(auth.SERVICE, "test", "fake-token")
     assert "fake-token" not in capsys.readouterr().out
@@ -105,3 +109,43 @@ def test_refresh(client, vault, monkeypatch):
     monkeypatch.setattr(Credentials, "refresh", refresh)
     assert auth.access_token() == "test-access"
     vault.set_password.assert_not_called()
+
+
+def test_import_desktop_client_without_overwriting(client, tmp_path, monkeypatch):
+    dest = tmp_path / "private" / "credentials.json"
+    monkeypatch.setattr(auth, "client_path", lambda: dest)
+    auth.import_client(client)
+    assert json.loads(dest.read_bytes()) == json.loads(client.read_bytes())
+    with pytest.raises(FileExistsError):
+        auth.import_client(client)
+
+
+def test_login_worker_cannot_reenter_cli(monkeypatch, tmp_path, capsys):
+    # Run the real worker with no credentials. Even a terminal-like stdin must
+    # reach OAuth configuration once and exit without spawning another wizard.
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(auth, "_cancel_key", lambda: nullcontext(lambda: False))
+    start = subprocess.Popen
+    calls = []
+
+    def launch(command, **kwargs):
+        calls.append(command)
+        assert command[1:] == ["-m", "candidate_feedback.google_workspace.auth", "--login"]
+        return start(command, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", launch)
+    assert not auth.interactive_login()
+    assert len(calls) == 1
+    assert capsys.readouterr().out.count("Complete Google sign-in") == 1
+
+
+def test_cancel_closes_login_worker(monkeypatch):
+    monkeypatch.setattr(auth, "_cancel_key", lambda: nullcontext(lambda: True))
+    child = Mock()
+    child.poll.return_value = None
+    launch = Mock(return_value=nullcontext(child))
+    monkeypatch.setattr(subprocess, "Popen", launch)
+    assert not auth.interactive_login()
+    launch.assert_called_once()
+    child.kill.assert_called_once()
+    child.wait.assert_called_once()

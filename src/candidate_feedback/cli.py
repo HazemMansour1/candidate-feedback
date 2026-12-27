@@ -52,6 +52,7 @@ def main() -> int:
     live.add_argument("application_id")
     google = commands.add_parser("google-auth", help="Check local Google OAuth configuration")
     google.add_argument("--login", action="store_true", help="Sign in and store a refresh token")
+    google.add_argument("--tracker", help="Verify Gmail tools and read only the tracker headers")
     check = commands.add_parser("check", help="Verify the environment and SQLite recovery")
     check.add_argument("--ollama", action="store_true", help="Also test the local Ollama model")
     check.add_argument(
@@ -124,9 +125,17 @@ def main() -> int:
             asyncio.run(discover())
             return 0
         if args.command == "google-auth":
-            from candidate_feedback.google_workspace.auth import configure_google
+            from candidate_feedback.google_workspace.auth import configure_google, interactive_login
 
-            configure_google(login=args.login)
+            if args.login and sys.stdin.isatty():
+                if not interactive_login():
+                    return 130
+            elif args.login or not args.tracker:
+                configure_google(login=args.login)
+            if args.tracker:
+                from candidate_feedback.google_workspace.mcp import verify_workspace
+
+                asyncio.run(verify_workspace(args.tracker))
             return 0
         if args.command == "check":
             settings = Settings()

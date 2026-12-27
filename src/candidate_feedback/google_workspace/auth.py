@@ -2,6 +2,10 @@
 
 import json
 import os
+import subprocess
+import sys
+import webbrowser
+from contextlib import contextmanager
 from pathlib import Path
 
 SCOPES = (
@@ -17,10 +21,8 @@ def client_path() -> Path:
     return root / "candidate-feedback" / "google" / "credentials.json"
 
 
-def desktop_flow(path: Path):
+def _desktop_client(path: Path):
     """Validate the client locally before opening a browser or requesting a token."""
-    from google_auth_oauthlib.flow import InstalledAppFlow
-
     try:
         client = json.loads(path.read_bytes())["installed"]
         valid = (
@@ -38,6 +40,23 @@ def desktop_flow(path: Path):
         valid = False
     if not valid:
         raise ValueError("Missing or invalid Google desktop credentials. Check credentials.json.")
+    return client
+
+
+def import_client(source: Path) -> None:
+    """Copy only validated desktop credentials, never overwrite a saved client."""
+    client = _desktop_client(source)
+    target = client_path()
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        json.dump({"installed": client}, stream)
+
+
+def desktop_flow(path: Path):
+    from google_auth_oauthlib.flow import InstalledAppFlow
+
+    client = _desktop_client(path)
     return InstalledAppFlow.from_client_config(
         {"installed": client}, scopes=SCOPES, autogenerate_code_verifier=True
     )
@@ -102,6 +121,23 @@ def access_token() -> str:
     return credentials.token
 
 
+def _login_browser() -> str | None:
+    """Prefer installed Chrome on Windows, otherwise use the system browser."""
+    if os.name == "nt":
+        for name in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+            root = os.environ.get(name)
+            if root:
+                chrome = Path(root) / "Google/Chrome/Application/chrome.exe"
+                if chrome.is_file():
+                    webbrowser.register(
+                        "feedback-chrome",
+                        None,
+                        webbrowser.BackgroundBrowser([str(chrome), "--new-window", "%s"]),
+                    )
+                    return "feedback-chrome"
+    return None
+
+
 def configure_google(*, login: bool) -> None:
     """Only explicit login starts OAuth."""
     flow, vault = _local_client()
@@ -116,6 +152,7 @@ def configure_google(*, login: bool) -> None:
             host="127.0.0.1",
             port=0,
             timeout_seconds=180,
+            browser=_login_browser(),
             authorization_prompt_message=None,
             success_message="Google responded. Return to the terminal to check the result.",
             access_type="offline",
@@ -131,3 +168,57 @@ def configure_google(*, login: bool) -> None:
             "Could not complete Google login. Check account, consent and OS credential store."
         ) from None
     print("OK  Google refresh token saved in the OS credential store.")
+
+
+@contextmanager
+def _cancel_key():
+    """Read a single key without Enter and restore the terminal on exit."""
+    if os.name == "nt":
+        import msvcrt
+
+        yield lambda: msvcrt.kbhit() and msvcrt.getwch() in ("\x1b", "q", "Q")
+    else:
+        import select
+        import termios
+        import tty
+
+        fd = sys.stdin.fileno()
+        previous = termios.tcgetattr(fd)
+        try:
+            tty.setcbreak(fd)
+            yield (
+                lambda: (
+                    bool(select.select([fd], [], [], 0)[0])
+                    and os.read(fd, 1) in (b"\x1b", b"q", b"Q")
+                )
+            )
+        finally:
+            termios.tcsetattr(fd, termios.TCSADRAIN, previous)
+
+
+def interactive_login() -> bool:
+    """Keep Google's blocking callback listener in a disposable child process."""
+    print("Complete Google sign-in in the browser. Press Esc or Q here to cancel.", flush=True)
+    # Windows can report DEVNULL as a terminal. Never re-enter CLI dispatch here.
+    command = [sys.executable, "-m", "candidate_feedback.google_workspace.auth", "--login"]
+    with _cancel_key() as cancelled, subprocess.Popen(command, stdin=subprocess.DEVNULL) as child:
+        try:
+            while child.poll() is None:
+                if cancelled():
+                    return False
+                try:
+                    child.wait(timeout=0.1)
+                except subprocess.TimeoutExpired:
+                    continue
+            return child.returncode == 0
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+
+
+if __name__ == "__main__" and sys.argv[1:] == ["--login"]:
+    try:
+        configure_google(login=True)
+    except (OSError, ValueError, RuntimeError) as exc:
+        sys.exit(str(exc))

@@ -1,8 +1,11 @@
 """Interactive configuration for a checkout of candidate-feedback."""
 
+import asyncio
 import os
 import re
+import subprocess
 import sys
+from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -12,6 +15,7 @@ from dotenv import dotenv_values, set_key, unset_key
 from rich.console import Console
 from rich.table import Table
 
+from candidate_feedback.google_workspace import auth, mcp
 from candidate_feedback.providers import gemini
 from candidate_feedback.settings import Settings
 
@@ -41,6 +45,55 @@ def _check_models(settings, cloud):
         if required - models:
             raise RuntimeError("Missing Ollama models: " + ", ".join(sorted(required - models)))
         console.print("Local models available.")
+
+
+def _connect_google(tracker) -> bool:
+    """Verify the selected tracker before moving on to tracing."""
+    if not auth.client_path().exists():
+        console.print("Download the Desktop OAuth client JSON from Google Cloud Console.")
+        source = ask.path("Path to the downloaded JSON").unsafe_ask()
+        auth.import_client(Path(source.strip().strip('"')).expanduser())
+        console.print("Desktop credentials saved outside the repository.")
+        login = True
+    else:
+        login = (
+            ask.select(
+                "Google account",
+                choices=[
+                    ask.Choice("Verify saved login", value="reuse"),
+                    ask.Choice("Sign in via browser and replace the saved login", value="login"),
+                ],
+            ).unsafe_ask()
+            == "login"
+        )
+
+    console.print("Connecting to Google to check Gmail tools and tracker headers…")
+    # A fresh base install can use the cloud extra without changing the running environment.
+    if not all(find_spec(name) for name in ("google_auth_oauthlib", "keyring", "mcp")):
+        command = [
+            "uv",
+            "run",
+            "--locked",
+            "--isolated",
+            "--extra",
+            "cloud",
+            "candidate-feedback",
+            "google-auth",
+            "--tracker",
+            tracker,
+        ]
+        if login:
+            command.append("--login")
+        result = subprocess.run(command)
+        if result.returncode == 130:
+            return False
+        if result.returncode:
+            raise RuntimeError("Google setup failed. Your .env was not changed.")
+        return True
+    if login and not auth.interactive_login():
+        return False
+    asyncio.run(mcp.verify_workspace(tracker))
+    return True
 
 
 def _save(changes, cloud):
@@ -138,9 +191,24 @@ def _setup():
         tracker = tracker.strip().split("/spreadsheets/d/")[-1].split("/")[0].split("?")[0]
         if not re.fullmatch(r"[a-zA-Z0-9_-]{10,}", tracker):
             raise ValueError("Enter a Google Sheets URL or spreadsheet ID.")
-        changes["FEEDBACK_SPREADSHEET_ID"] = tracker
-    else:
-        changes["FEEDBACK_SPREADSHEET_ID"] = None
+        console.print("Google access covers spreadsheets and reading and creating Gmail drafts.")
+        console.print("New logins remain saved even if you cancel .env changes.")
+        while not _connect_google(tracker):
+            action = ask.select(
+                "Google sign-in stopped. What next?",
+                choices=[
+                    "Retry Google connection",
+                    "Continue with local drafts",
+                    "Exit without saving",
+                ],
+            ).unsafe_ask()
+            if action == "Exit without saving":
+                console.print("Setup cancelled. .env unchanged.")
+                return
+            if action == "Continue with local drafts":
+                live = False
+                break
+    changes["FEEDBACK_SPREADSHEET_ID"] = tracker if live else None
 
     trace = ask.confirm(
         "4. Enable local Langfuse tracing?", default=current.live_langfuse
@@ -149,13 +217,13 @@ def _setup():
     table = Table("Step", "Provider", title="5. Review settings")
     for step in STEPS:
         table.add_row(step, "Gemini" if step in cloud else "Qwen")
-    table.add_row("Tracker", "Google Sheets (requires OAuth)" if live else "Local only")
+    table.add_row("Tracker", "Sheets and Gmail verified" if live else "Local only")
     table.add_row("Langfuse", "Enabled" if trace else "Disabled")
     console.print(table)
     if current.spreadsheet_id and not live:
         console.print("Saving will remove the existing tracker ID from .env.")
     if not _save(changes, cloud):
-        console.print("Cancelled. No changes saved.")
+        console.print("Cancelled. .env unchanged.")
         return
     console.print("[green]Saved .env[/]. Restart any running webhook to apply changes.")
     extra = "cloud" if mode == "Gemini" else "integrations"
@@ -163,9 +231,7 @@ def _setup():
     if trace:
         console.print("Start local Langfuse first. See integrations/langfuse/README.md")
     if live:
-        console.print(
-            "For Google sign-in and webhook setup see integrations/google_sheets/README.md"
-        )
+        console.print("For automatic webhook setup see integrations/google_sheets/README.md")
     console.print(
         "uv run --no-sync candidate-feedback batch --models --case B041"
         + (" --langfuse" if trace else "")
@@ -178,6 +244,6 @@ def setup():
     try:
         _setup()
     except (KeyboardInterrupt, EOFError):
-        console.print("Cancelled. No changes saved.")
+        console.print("Cancelled. .env unchanged.")
         return 130
     return 0

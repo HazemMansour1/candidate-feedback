@@ -23,8 +23,11 @@ cancels. Demo leaves your settings untouched.
 The wizard updates provider overrides and the tracker and tracing settings.
 It preserves unrelated settings. An entered API key is stored in plaintext
 in the ignored `.env`. Gemini receives raw notes if you select it for sanitization.
-Use fictional data. Follow the printed install and sample commands. Google
-sign-in and local Langfuse startup remain separate.
+Use fictional data. For [Google setup](integrations/google_sheets/README.md),
+enter the tracker link, then verify your saved login or sign in via browser.
+Google verification happens before Langfuse setup. Cancelling the final save
+leaves `.env` untouched and keeps any new Google login. Follow the printed
+install and sample commands. Langfuse startup and the edit trigger are separate.
 
 ## Try it offline
 
