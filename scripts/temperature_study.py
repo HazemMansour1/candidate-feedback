@@ -19,7 +19,7 @@ TEMPERATURES = (0.0, 0.1, 0.2, 0.3, 0.5, 0.7)
 def run():
     cases = []
     for suite in ("benchmark", "replay", "holdout"):
-        rows = json.loads(Path(f"examples/{suite}.json").read_text(encoding="utf-8"))
+        rows = json.loads(Path(f"examples/benchmarks/{suite}.json").read_text(encoding="utf-8"))
         for i, case in enumerate(rows, 1):
             inputs = benchmark_input(case)
             cases.append((suite, case.get("id", str(i)), case["expected_approved"], inputs))

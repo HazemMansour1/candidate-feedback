@@ -1,14 +1,18 @@
 import json
+import runpy
 from collections import Counter
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import Mock
+
+import pytest
 
 from candidate_feedback.experiments.benchmark import benchmark
 from candidate_feedback.providers.llm import ModelProvider
 from candidate_feedback.schemas import EmailEvaluation
 from candidate_feedback.settings import Settings
 
-CASES = Path(__file__).resolve().parents[1] / "examples" / "benchmark.json"
+CASES = Path(__file__).resolve().parents[1] / "examples/benchmarks/benchmark.json"
 
 
 def test_benchmark_sends_only_evidence_and_draft(monkeypatch, capsys):
@@ -66,3 +70,20 @@ def test_extra_suites_keep_labels_and_ids_out_of_requests():
                 "growth_areas",
                 "draft",
             }
+
+
+def test_thinking_study_records_success_and_errors(monkeypatch):
+    langfuse = pytest.importorskip("langfuse")
+    monkeypatch.setattr(langfuse, "propagate_attributes", lambda **kwargs: nullcontext())
+    path = Path(__file__).resolve().parents[1] / "scripts/thinking_study.py"
+    compare = runpy.run_path(str(path))["compare"]
+    case = json.loads(CASES.with_name("b071.json").read_text(encoding="utf8"))[0]
+    client = Mock()
+    provider = Mock()
+    provider.evaluate_email.side_effect = [
+        EmailEvaluation(approved=True, revision_instructions=[]),
+        RuntimeError("offline"),
+    ]
+    assert compare(client, provider, case, "B071", "test")["approved"] is True
+    failed = compare(client, provider, case, "B071", "test")
+    assert "approved" not in failed and failed["error"] == "offline"

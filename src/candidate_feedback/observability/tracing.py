@@ -81,7 +81,7 @@ class WorkflowTrace(BaseCallbackHandler):
             ctx = self.context
             if ctx and name == "sanitize_feedback" and ctx.application:
                 notes = self._redact({"interview_notes": ctx.application.interview_notes})
-                root.update(input={**notes, "position": ctx.application.position})
+                root.update(input=self._redact({**notes, "position": ctx.application.position}))
                 span.update(input=notes)
             if ctx and name == "evaluate_email":
                 span.update(input=self._redact(ctx.draft.email_content()))
@@ -151,7 +151,7 @@ class WorkflowTrace(BaseCallbackHandler):
             span.update(output={"draft_saved": bool(data.get("receipt"))})
         elif name == "update_tracker":
             span.update(output={"tracker_updated": True, "feedback_status": "Draft created"})
-        elif name == "candidate-feedback" and self.live:
+        elif name == "candidate-feedback" and self.live and ctx.draft:
             span.update(
                 input=self._redact({**notes, "position": ctx.application.position}),
                 output=self._redact(
@@ -225,6 +225,9 @@ class WorkflowTrace(BaseCallbackHandler):
                 outcome = "neutral_template"
             span.update(metadata={"outcome": outcome, "revisions": data.get("revisions", 0)})
             self._score(span, scores)
+        elif run_id == self.root_id and outcome == "needs_review":
+            span.update(level="ERROR", metadata={"outcome": outcome})
+            self._score(span, {"workflow_completed": 0})
         elif outcome in ("skip", "approved", "revise", "fallback"):
             span.update(metadata={"outcome": outcome})
         span.end()

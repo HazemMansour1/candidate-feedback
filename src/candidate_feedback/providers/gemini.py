@@ -3,6 +3,7 @@
 import asyncio
 from typing import TypeVar
 
+import httpx
 from langchain_core.messages import AIMessage, ToolMessage
 from pydantic import BaseModel
 
@@ -30,11 +31,6 @@ def _headers(settings: Settings) -> dict[str, str]:
 def check_connection(settings: Settings) -> None:
     headers = _headers(settings)
     try:
-        import httpx
-    except ImportError:
-        raise RuntimeError("Install the cloud extra to check Gemini.") from None
-
-    try:
         response = httpx.get(
             MODELS,
             params={"pageSize": 1},
@@ -51,10 +47,6 @@ def check_connection(settings: Settings) -> None:
 
 def _request(settings: Settings, body: dict) -> tuple[list, dict]:
     headers = _headers(settings)
-    try:
-        import httpx
-    except ImportError:
-        raise RuntimeError("Install the cloud extra to use Gemini.") from None
     try:
         response = httpx.post(
             f"{MODELS}/{settings.gemini_model}:generateContent",

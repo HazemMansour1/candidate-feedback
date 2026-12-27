@@ -156,3 +156,19 @@ def test_nested_draft_tools(google, monkeypatch, visible):
         assert "private-id" not in str(child.mock_calls)
     if visible:
         children[-1].update.assert_called_with(output="completed")
+
+
+def test_uncertain_delivery_reports_failure_and_redacts_role(google):
+    _, application = workflow.find_application.return_value
+    application.position = "Analyst for Jamie A006 (jamie@example.com)"
+    workflow.run_agent.return_value = ("needs_review", ["create_gmail_draft"])
+    client = Mock()
+    observer = workflow.WorkflowTrace(client, trace_content=True)
+    asyncio.run(workflow.run_google("sheets", "gmail", "sheet", "A006", google, observer=observer))
+    root = client.start_observation.return_value
+    root.score_trace.assert_called_once_with(
+        name="workflow_completed", value=0, data_type="BOOLEAN", metadata=None
+    )
+    assert "Analyst for [Candidate]" in repr(client.mock_calls)
+    for private in ("Jamie", "A006", "jamie@example.com"):
+        assert private not in repr(client.mock_calls)

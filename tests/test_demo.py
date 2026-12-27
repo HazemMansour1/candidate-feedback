@@ -1,4 +1,5 @@
 import json
+import shutil
 import socket
 import sys
 from email import policy
@@ -20,10 +21,10 @@ def test_demo_is_offline_repeatable_and_keeps_notes_private(tmp_path, monkeypatc
 
     monkeypatch.setattr(socket.socket, "connect", block_network)
     monkeypatch.setattr(socket, "getaddrinfo", block_network)
-    monkeypatch.chdir(EXAMPLES.parent)
+    shutil.copytree(EXAMPLES, tmp_path / "examples")
     monkeypatch.setenv("FEEDBACK_RUNTIME_DIR", str(tmp_path))
     monkeypatch.setattr(sys, "argv", ["candidate-feedback", "demo"])
-    files = [EXAMPLES / "applications.json", EXAMPLES / "feedback.json"]
+    files = [tmp_path / "examples" / name for name in ("applications.json", "feedback.json")]
     original = [path.read_bytes() for path in files]
     for _ in range(2):
         assert main() == 0

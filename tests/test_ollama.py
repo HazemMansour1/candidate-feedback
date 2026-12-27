@@ -21,6 +21,7 @@ from candidate_feedback.workflow.drafting import editable_email
 from candidate_feedback.workflow.graph import FeedbackGraph
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+EMAILS = EXAMPLES / "emails"
 
 
 def chat_response(payload):
@@ -31,9 +32,6 @@ def chat_response(payload):
 
 @pytest.fixture
 def settings(monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("FEEDBACK_OLLAMA_MODEL", raising=False)
-    monkeypatch.delenv("FEEDBACK_OLLAMA_HOST", raising=False)
     monkeypatch.setenv("FEEDBACK_RUNTIME_DIR", str(tmp_path))
     return Settings()
 
@@ -74,9 +72,9 @@ def response_email(text, position="Data Analyst"):
 
 
 def test_evaluation_blinds_the_reviewer_to_expected_answers(settings, client, monkeypatch, capsys):
-    Path("examples").mkdir()
-    shutil.copy(EXAMPLES / "evaluations.json", "examples")
-    cases = json.loads((EXAMPLES / "evaluations.json").read_text(encoding="utf-8"))
+    Path("examples/emails").mkdir(parents=True)
+    shutil.copy(EMAILS / "evaluations.json", "examples/emails")
+    cases = json.loads((EMAILS / "evaluations.json").read_text(encoding="utf-8"))
     client.chat.return_value.message.content = '{"approved":true,"revision_instructions":[]}'
     monkeypatch.setattr(sys, "argv", ["candidate-feedback", "evaluate-samples"])
     assert main() == 0
@@ -99,9 +97,9 @@ def test_evaluation_blinds_the_reviewer_to_expected_answers(settings, client, mo
 
 
 def test_revision_samples_stop_after_one_attempt(settings, client, monkeypatch, capsys):
-    cases = json.loads((EXAMPLES / "evaluations.json").read_text(encoding="utf-8"))[:2]
-    Path("examples").mkdir()
-    Path("examples/evaluations.json").write_text(json.dumps(cases), encoding="utf-8")
+    cases = json.loads((EMAILS / "evaluations.json").read_text(encoding="utf-8"))[:2]
+    Path("examples/emails").mkdir(parents=True)
+    Path("examples/emails/evaluations.json").write_text(json.dumps(cases), encoding="utf-8")
     good = {"approved": True, "revision_instructions": []}
     bad = {"approved": False, "revision_instructions": ["Remove the leadership claim."]}
     edit = response_email("We appreciated your SQL skills.")
@@ -191,7 +189,7 @@ def test_custom_local_settings(settings, monkeypatch):
     monkeypatch.setenv("FEEDBACK_OLLAMA_MODEL", "gemma3:4b")
     monkeypatch.setenv("FEEDBACK_OLLAMA_HOST", "http://localhost:12345")
     provider = ModelProvider(Settings())
-    assert provider.host == "http://localhost:12345"
+    assert str(provider.settings.ollama_host) == "http://localhost:12345/"
     assert provider.model == "gemma3:4b"
 
 
@@ -798,8 +796,8 @@ def test_full_email_is_one_independent_generation(settings, client, strengths, g
 
 
 def test_preview_emails_bypasses_evaluation_and_delivery(monkeypatch, client, settings, capsys):
-    Path("examples").mkdir()
-    shutil.copy(EXAMPLES / "full_emails.json", "examples")
+    Path("examples/emails").mkdir(parents=True)
+    shutil.copy(EMAILS / "full_emails.json", "examples/emails")
     client.chat.return_value = chat_response(
         {"subject": "Interview update", "body": ["Thanks.", "We won't proceed.", "Good luck."]}
     )

@@ -11,18 +11,13 @@ from candidate_feedback.settings import Settings
 
 
 @pytest.fixture
-def wizard(monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
-    for key in list(setup.os.environ):
-        if key.startswith("FEEDBACK_") or key == "GEMINI_API_KEY":
-            monkeypatch.delenv(key)
+def wizard(monkeypatch):
     monkeypatch.setattr(sys, "argv", ["candidate-feedback", "setup"])
     monkeypatch.setattr(sys, "stdin", Mock(isatty=lambda: True))
     question = Mock()
     for name in ("select", "confirm", "password", "text", "checkbox", "path"):
         monkeypatch.setattr(setup.ask, name, Mock(return_value=question))
 
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setattr(setup.auth, "import_client", Mock())
     monkeypatch.setattr(setup.auth, "interactive_login", Mock(return_value=True))
     monkeypatch.setattr(setup.mcp, "verify_workspace", AsyncMock())
@@ -135,3 +130,29 @@ def test_profile_does_not_use_legacy_keys(wizard, monkeypatch):
     assert pairing.saved_key(vault, "sheet") is None
     vault.get_password.assert_called_once_with(pairing.SERVICE, "a" * 32 + ":sheet")
     assert setup.auth.login_service() != setup.auth.SERVICE
+
+
+@pytest.mark.parametrize(
+    ("mode", "overrides", "local", "cloud"),
+    [
+        ("gemini", {}, set(), True),
+        ("qwen", {}, {"qwen3:4b", "qwen3:8b"}, False),
+        ("qwen", {"agent_provider": "gemini"}, {"qwen3:4b"}, True),
+        ("gemini", {"agent_provider": "qwen"}, {"qwen3:8b"}, True),
+    ],
+)
+def test_model_check_uses_only_selected_providers(monkeypatch, mode, overrides, local, cloud):
+    from candidate_feedback.providers import ollama
+
+    listing = Mock()
+    listing.json.return_value = {"models": [{"name": name} for name in local]}
+    request = Mock(return_value=listing)
+    monkeypatch.setattr(ollama.httpx, "get", request)
+    monkeypatch.setattr(setup.gemini, "check_connection", Mock())
+    setup.check_models(Settings(provider=mode, **overrides))
+    assert setup.gemini.check_connection.called == cloud
+    assert request.called == bool(local)
+    if local:
+        request.assert_called_once_with(
+            "http://127.0.0.1:11434/api/tags", trust_env=False, timeout=5
+        )

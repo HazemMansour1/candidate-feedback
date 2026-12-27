@@ -1,6 +1,6 @@
 # Local configuration
 
-The local commands work without a settings file.
+The offline demo and trigger checks work without a settings file.
 Run them from the project root. To override a default in PowerShell, start
 with a private copy of the example if one does not already exist.
 
@@ -19,7 +19,7 @@ without contacting the configured services.
 | `FEEDBACK_RUNTIME_DIR` | `runs` | Parent directory for local demo drafts and the temporary SQLite check |
 | `FEEDBACK_OLLAMA_HOST` | `http://127.0.0.1:11434` | Local Ollama endpoint on the same machine |
 | `FEEDBACK_OLLAMA_MODEL` | `qwen3:4b` | Ollama model for checks and the four feedback steps |
-| `FEEDBACK_SHEET_TAB` | `Applications` | Reserved setting. The current integration requires Applications |
+| `FEEDBACK_SPREADSHEET_ID` | Empty | Private spreadsheet selected in setup. The tracker tab must be named `Applications` |
 
 ## Environment choices
 
@@ -53,8 +53,8 @@ FEEDBACK_REVISE_PROVIDER=gemini
 **Privacy.** Use fictional inputs for cloud tests. Gemini receives the input
 of each selected step. The sanitizer receives raw notes, so keep it local for
 private interviews. Writing uses the role and sanitized evidence. Review adds
-the email and revision adds the review instructions. The application keeps
-the greeting and signature local. The agent sees only tool definitions and
+the email and revision adds the review instructions. Python adds the greeting and signature locally.
+Free text in the notes can still contain identifying details. The agent sees only tool definitions and
 status results. Its local model remains `qwen3:8b`. Each provider uses the
 same four restricted tools. A failure stops processing without switching to
 another provider. The neutral template makes no model request.
@@ -120,10 +120,10 @@ request may take longer while Ollama loads the model. If it times out,
 use `ollama ps` to inspect the running models.
 
 Run `uv run --no-sync candidate-feedback demo --ollama` to try the
-[full graph](implementation-plan.md#run-the-langgraph-demo-with-qwen)
+[local workflow](workflow.png)
 on the fictional tracker. Open the unsent drafts in `runs/graph-drafts/`.
 
-To run the [fictional notes test](implementation-plan.md#inspect-qwens-feedback),
+To run the [fictional notes test](prompt-study.md#sample-commands),
 use `uv run --no-sync candidate-feedback sanitize-samples`. It creates no drafts.
 The ordinary `check` and `demo` commands still run without Ollama.
 

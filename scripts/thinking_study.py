@@ -42,6 +42,7 @@ def compare(client, provider, case, key, session):
         start = perf_counter()
         try:
             result = provider.evaluate_email(**benchmark_input(case))
+            row.update(result.model_dump())
         except RuntimeError as exc:
             row["error"] = str(exc)
         elapsed = perf_counter() - start
@@ -84,7 +85,7 @@ def main():
     cases = []
     for suite in ("b071", "benchmark", "replay", "holdout"):
         for i, case in enumerate(
-            json.loads(Path(f"examples/{suite}.json").read_text(encoding="utf8")), 1
+            json.loads(Path(f"examples/benchmarks/{suite}.json").read_text(encoding="utf8")), 1
         ):
             cases.append((str(case.get("id", f"{suite}-{i:02}")), case))
     with local_tracing(True) as client, (folder / "results.jsonl").open("x", encoding="utf8") as f:

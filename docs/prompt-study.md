@@ -1,11 +1,29 @@
 # Testing the feedback workflow
 
-Use the repository root. The input is fictional. Each run writes to a new
-folder under the configured runtime directory. No Gmail or Sheets account is involved.
+Run commands from the repository root with fictional data. No Gmail or Sheets
+account is involved. The default demo and trigger checks work offline. Model
+experiments can use API quota if you have selected Gemini.
+
+## Sample commands
+
+Run `uv run --no-sync candidate-feedback` followed by a command below.
+
+| Command | What happens |
+| --- | --- |
+| `preview examples/rejected.json` | Check one event without a model |
+| `demo` | Replay five drafts and three skips from [the tracker](../examples/applications.json) |
+| `sanitize-samples` | Inspect retained observations and counts of removed remarks |
+| `compose-samples --reframe` | Run the graph on [tricky notes](../examples/reframing.json) and save local drafts |
+| `evaluate-samples` | Compare decisions against [labeled drafts](../examples/emails/evaluations.json) |
+| `revise-samples` | Review the same drafts, revise once and check again |
+
+The last four commands use your configured providers. To refresh the
+[offline workflow diagram](workflow.png), run `demo --diagram`. This option
+sends the graph definition to Mermaid.ink. Ordinary replay stays offline.
 
 ## Full email previews
 
-These commands use Qwen3 8B by default. They follow the [provider settings](configuration.md#choose-a-provider-for-each-step) and can call Gemini. Neither saves or sends drafts.
+These commands use Qwen3 8B by default. They follow the [provider settings](configuration.md#choose-a-provider) and can call Gemini. Neither saves or sends drafts.
 
 | Command | What to inspect |
 | --- | --- |
@@ -22,6 +40,10 @@ email for the wrong reason. A nonzero result indicates a missed case, failed
 revision or request error.
 
 ## Workflow and email benchmarks
+
+[Email examples](../examples/emails/) contain full drafts and evidence.
+[Benchmark cases](../examples/benchmarks/) contain labeled passages.
+Each batch writes a separate report under the configured runtime directory.
 
 | Question | Command |
 | --- | --- |

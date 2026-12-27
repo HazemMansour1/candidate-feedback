@@ -18,8 +18,9 @@ import httpx
 
 from candidate_feedback.google_workspace import mcp
 from candidate_feedback.google_workspace.operations import _read_values
-from candidate_feedback.settings import Settings
-from candidate_feedback.setup import STEPS, _check_models
+from candidate_feedback.google_workspace.pairing import sign
+from candidate_feedback.providers.llm import check_models
+from candidate_feedback.settings import STEPS, Settings
 
 ORIGIN = "http://127.0.0.1:8000"
 HOST = r"https://[a-z0-9-]+\.trycloudflare\.com"
@@ -30,8 +31,7 @@ OFFLINE = "Candidate Feedback offline"
 def _check(settings):
     if not settings.spreadsheet_id:
         raise ValueError("Run candidate-feedback setup and select Google Sheets first.")
-    cloud = {s for s in STEPS if getattr(settings, s + "_provider") == "gemini"}
-    extra = "cloud" if len(cloud) == len(STEPS) else "integrations"
+    extra = "cloud" if len(settings.cloud_steps) == len(STEPS) else "integrations"
     packages = ["uvicorn", "fastapi", "google_auth_oauthlib", "keyring", "mcp"]
     if extra == "integrations":
         packages += ["ollama", "langchain_ollama"]
@@ -44,7 +44,7 @@ def _check(settings):
     if not exe:
         raise RuntimeError("Install cloudflared and add it to PATH.")
     print("Configuration loaded.", flush=True)
-    _check_models(settings, cloud)
+    check_models(settings)
     asyncio.run(mcp.verify_workspace(settings.spreadsheet_id))
     return exe
 
@@ -84,8 +84,6 @@ def _tracing():
 
 
 def _record(url, token):
-    from candidate_feedback.webhook import sign
-
     return url + "|" + sign(token, ("tunnel:" + url).encode())
 
 

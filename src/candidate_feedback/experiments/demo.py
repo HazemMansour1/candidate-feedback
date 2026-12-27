@@ -49,7 +49,7 @@ def sanitize_samples(examples: Path, provider: ModelProvider) -> None:
 
 def evaluate_samples(examples: Path, provider: ModelProvider, *, revise: bool = False) -> None:
     """Review fictional drafts and optionally try one revision per rejection."""
-    cases = json.loads((examples / "evaluations.json").read_text(encoding="utf-8"))
+    cases = json.loads((examples / "emails/evaluations.json").read_text(encoding="utf-8"))
     matches = revised = approved = 0
     mode = "One revision per rejection" if revise else "Evaluation only"
     print(f"{provider.model} | Fictional drafts | {mode}", flush=True)
@@ -78,6 +78,14 @@ def evaluate_samples(examples: Path, provider: ModelProvider, *, revise: bool = 
     print(f"{matches}/{len(cases)} decisions matched expectations.")
     if revise:
         print(f"{revised} revised, {approved} approved on second review. No drafts saved.")
+
+
+def preview_emails(examples: Path, provider: ModelProvider) -> None:
+    """Print generated emails without evaluating, delivering or saving them."""
+    path = examples / "emails/full_emails.json"
+    for case in json.loads(path.read_text(encoding="utf-8")):
+        draft = provider.generate_email(**case)
+        print(f"Subject: {draft.email_subject}\n\n{draft.email_body}\n", flush=True)
 
 
 def preview_demo(

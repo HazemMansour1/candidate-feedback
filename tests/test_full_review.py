@@ -88,7 +88,7 @@ def test_wrong_greeting_is_blocked_before_model_review(provider):
 
 
 def test_blind_benchmark_rechecks_only_detected_flaws(provider, capsys):
-    path = Path(__file__).resolve().parents[1] / "examples/full_review.json"
+    path = Path(__file__).resolve().parents[1] / "examples/emails/full_review.json"
     cases = json.loads(path.read_text(encoding="utf-8"))
     approval = EmailEvaluation(approved=True, revision_instructions=[])
     rejection = EmailEvaluation(approved=False, revision_instructions=["Fix the problem."])
@@ -114,7 +114,7 @@ def test_blind_benchmark_rechecks_only_detected_flaws(provider, capsys):
 
 
 def test_a_failed_response_does_not_stop_other_examples(provider, capsys):
-    path = Path(__file__).resolve().parents[1] / "examples/full_review.json"
+    path = Path(__file__).resolve().parents[1] / "examples/emails/full_review.json"
     approved = EmailEvaluation(approved=True, revision_instructions=[])
     provider.generate.side_effect = [RuntimeError("No valid response")] + [approved] * 14
     assert review_emails(path, provider) == 1

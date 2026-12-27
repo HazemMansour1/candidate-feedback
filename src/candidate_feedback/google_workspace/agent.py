@@ -9,7 +9,7 @@ from langgraph.prebuilt import ToolNode
 
 from candidate_feedback.google_workspace.tools import DraftContext, build_agent_tools
 from candidate_feedback.providers.gemini import GeminiAgent
-from candidate_feedback.settings import Settings
+from candidate_feedback.settings import LOCAL_AGENT_MODEL, Settings
 
 PROMPT = (Path(__file__).resolve().parents[1] / "prompts" / "agent.txt").read_text(encoding="utf-8")
 
@@ -28,7 +28,11 @@ def agent_model():
         ) from None
 
     return ChatOllama(
-        model="qwen3:8b", base_url=str(settings.ollama_host), temperature=0, reasoning=False
+        model=LOCAL_AGENT_MODEL,
+        base_url=str(settings.ollama_host),
+        temperature=0,
+        reasoning=False,
+        client_kwargs={"trust_env": False, "follow_redirects": False},
     )
 
 

@@ -2,6 +2,7 @@
 
 from typing import TypeVar
 
+import httpx
 from pydantic import BaseModel
 
 from candidate_feedback.observability.metrics import WorkflowMetrics
@@ -10,6 +11,19 @@ from candidate_feedback.schemas import EmailEvaluation
 from candidate_feedback.settings import Settings
 
 Response = TypeVar("Response", bound=BaseModel)
+
+
+def check_models(settings: Settings, required: set[str]) -> None:
+    """Check the local model list without making an inference request."""
+    try:
+        url = str(settings.ollama_host).rstrip("/") + "/api/tags"
+        response = httpx.get(url, trust_env=False, timeout=5)
+        response.raise_for_status()
+        models = {item["name"] for item in response.json()["models"]}
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        raise RuntimeError("Could not list local models. Start Ollama and retry.") from None
+    if required - models:
+        raise RuntimeError("Missing Ollama models: " + ", ".join(sorted(required - models)))
 
 
 def generate(
@@ -24,7 +38,6 @@ def generate(
     """Request JSON matching the schema and validate it before returning."""
     # Keep the SDK optional for the offline demo.
     try:
-        from httpx import HTTPError, Timeout, TimeoutException
         from ollama import Client, ResponseError
     except ImportError:
         raise RuntimeError(
@@ -35,7 +48,7 @@ def generate(
     try:
         with Client(
             host=str(settings.ollama_host).rstrip("/"),
-            timeout=Timeout(180, connect=5),
+            timeout=httpx.Timeout(180, connect=5),
             trust_env=False,
             follow_redirects=False,
         ) as client:
@@ -66,9 +79,9 @@ def generate(
                 f"Model {settings.ollama_model} not found. Check ollama list."
             ) from None
         raise RuntimeError(f"Ollama request failed (HTTP {exc.status_code}).") from None
-    except TimeoutException:
+    except httpx.TimeoutException:
         raise RuntimeError("Ollama timed out. Check model loading with ollama ps.") from None
-    except (ConnectionError, HTTPError):
+    except (ConnectionError, httpx.HTTPError):
         raise RuntimeError("Cannot reach Ollama. Start Ollama or run ollama serve.") from None
     except ValueError:
         raise RuntimeError("Ollama returned an invalid structured response.") from None

@@ -1,8 +1,7 @@
-"""Run the offline demo and verify local services."""
+"""Set up the feedback agent, start Google automation or run fictional examples."""
 
 import argparse
 import asyncio
-import json
 import sys
 from importlib.metadata import version
 from pathlib import Path
@@ -13,7 +12,12 @@ from pydantic import ValidationError
 
 from candidate_feedback.experiments.batch import run_batch
 from candidate_feedback.experiments.benchmark import benchmark, review_emails
-from candidate_feedback.experiments.demo import evaluate_samples, preview_demo, sanitize_samples
+from candidate_feedback.experiments.demo import (
+    evaluate_samples,
+    preview_demo,
+    preview_emails,
+    sanitize_samples,
+)
 from candidate_feedback.observability.tracing import local_tracing
 from candidate_feedback.providers.llm import ModelProvider
 from candidate_feedback.schemas import DecisionChange
@@ -42,9 +46,9 @@ def check_environment(settings: Settings) -> None:
             raise RuntimeError("The completed graph state could not be restored.")
 
 
-def main() -> int:
+def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True)
+    commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
     commands.add_parser("start", help="Run the Google Sheets webhook and Cloudflare tunnel")
     commands.add_parser("setup", help="Set up models, Google Sheets and Gmail from scratch")
     commands.add_parser("google-tools", help="List Gmail and Sheets MCP tools without calling them")
@@ -86,14 +90,12 @@ def main() -> int:
     batch.add_argument("--langfuse", action="store_true", help="Trace live workflow metrics")
     commands.add_parser("evaluate-samples", help="Review fixed fictional drafts")
     commands.add_parser("revise-samples", help="Revise rejected examples once and review again")
-    writer = commands.add_parser(
-        "preview-emails", help="Print four full emails without evaluation or delivery"
-    )
-    writer.add_argument("--model", default="qwen3:8b", help="Model for Qwen steps only")
-    full_review = commands.add_parser(
-        "review-emails", help="Review and repair fictional emails without delivery"
-    )
-    full_review.add_argument("--model", default="qwen3:8b", help="Model for Qwen steps only")
+    for name, help_text in (
+        ("preview-emails", "Print four full emails without evaluation or delivery"),
+        ("review-emails", "Review and repair fictional emails without delivery"),
+    ):
+        command = commands.add_parser(name, help=help_text)
+        command.add_argument("--model", default="qwen3:8b", help="Model for Qwen steps only")
     compose = commands.add_parser("compose-samples", help="Write local sample drafts")
     compose.add_argument(
         "--reframe", action="store_true", help="Try personal comments and blunt task feedback"
@@ -101,9 +103,97 @@ def main() -> int:
     preview = commands.add_parser("preview", help="Check one synthetic decision change")
     preview.add_argument("event", type=Path, help="Path to a JSON event in examples/")
     args = parser.parse_args()
+    if args.command == "google-auth" and args.pair and not args.tracker:
+        parser.error("--pair requires --tracker")
+    if args.command == "batch" and args.langfuse and not (args.ollama or args.models):
+        parser.error("batch --langfuse requires --ollama or --models")
     if args.command == "demo" and args.trace_content and not args.langfuse:
         parser.error("--trace-content requires --langfuse")
+    return args
 
+
+def _google(args: argparse.Namespace) -> int:
+    if args.command == "google-run":
+        from candidate_feedback.google_workspace.workflow import run_live
+
+        result = asyncio.run(run_live(args.spreadsheet_id, args.application_id))
+        print(result["outcome"].upper(), result["reason"])
+        if result.get("tool_calls"):
+            print(" -> ".join(result["tool_calls"]))
+            print(
+                "Revisions",
+                result.get("revisions", 0),
+                "Neutral fallback",
+                result.get("used_fallback", False),
+            )
+        return int(result["outcome"] == "needs_review")
+    if args.command == "google-tools":
+        from candidate_feedback.google_workspace.mcp import discover
+
+        asyncio.run(discover())
+        return 0
+    from candidate_feedback.google_workspace.auth import configure_google, interactive_login
+
+    if args.login and sys.stdin.isatty():
+        if not interactive_login():
+            return 130
+    elif args.login or not args.tracker:
+        configure_google(login=args.login)
+    if args.tracker:
+        from candidate_feedback.google_workspace.mcp import verify_workspace
+
+        asyncio.run(verify_workspace(args.tracker, pair=args.pair))
+    return 0
+
+
+def _examples(args: argparse.Namespace, settings: Settings) -> int:
+    examples = Path("examples")
+    if args.command in {"demo", "batch"}:
+        if args.ollama:
+            settings = settings.local_only()
+        live = args.ollama or args.models
+        with local_tracing(args.langfuse) as client:
+            if args.command == "batch":
+                return run_batch(
+                    examples / "candidates_200.json",
+                    settings,
+                    live=live,
+                    case_ids=args.case,
+                    langfuse=client,
+                )
+            preview_demo(
+                examples,
+                settings.runtime_dir / ("graph-drafts" if live else "drafts"),
+                models=ModelProvider(settings) if live else None,
+                diagram=args.diagram,
+                langfuse=client,
+                trace_content=args.trace_content,
+            )
+        return 0
+
+    provider = ModelProvider(settings)
+    if args.command == "benchmark":
+        return benchmark(examples / "benchmarks" / f"{args.suite}.json", provider)
+    if args.command == "review-emails":
+        return review_emails(examples / "emails/full_review.json", provider)
+    if args.command == "preview-emails":
+        preview_emails(examples, provider)
+    elif args.command == "sanitize-samples":
+        sanitize_samples(examples, provider)
+    elif args.command in {"evaluate-samples", "revise-samples"}:
+        evaluate_samples(examples, provider, revise=args.command == "revise-samples")
+    elif args.command == "compose-samples":
+        preview_demo(
+            examples,
+            settings.runtime_dir / ("reframed-drafts" if args.reframe else "ollama-drafts"),
+            models=provider,
+            reframe=args.reframe,
+        )
+    return 0
+
+
+def main() -> int:
+    args = _parse_args()
     try:
         if args.command == "start":
             from candidate_feedback.start import start
@@ -113,38 +203,8 @@ def main() -> int:
             from candidate_feedback.setup import setup
 
             return setup()
-        if args.command == "google-run":
-            from candidate_feedback.google_workspace.workflow import run_live
-
-            result = asyncio.run(run_live(args.spreadsheet_id, args.application_id))
-            print(result["outcome"].upper(), result["reason"])
-            if result.get("tool_calls"):
-                print(" -> ".join(result["tool_calls"]))
-                print(
-                    "Revisions",
-                    result.get("revisions", 0),
-                    "Neutral fallback",
-                    result.get("used_fallback", False),
-                )
-            return int(result["outcome"] == "needs_review")
-        if args.command == "google-tools":
-            from candidate_feedback.google_workspace.mcp import discover
-
-            asyncio.run(discover())
-            return 0
-        if args.command == "google-auth":
-            from candidate_feedback.google_workspace.auth import configure_google, interactive_login
-
-            if args.login and sys.stdin.isatty():
-                if not interactive_login():
-                    return 130
-            elif args.login or not args.tracker:
-                configure_google(login=args.login)
-            if args.tracker:
-                from candidate_feedback.google_workspace.mcp import verify_workspace
-
-                asyncio.run(verify_workspace(args.tracker, pair=args.pair))
-            return 0
+        if args.command.startswith("google-"):
+            return _google(args)
         if args.command == "check":
             settings = Settings()
             check_environment(settings)
@@ -163,67 +223,13 @@ def main() -> int:
                 )
                 provider.check_connection()
                 print(f"OK  Ollama {provider.model} returned a validated JSON response")
-        elif args.command == "batch":
-            if args.langfuse and not (args.ollama or args.models):
-                parser.error("batch --langfuse requires --ollama or --models")
-            with local_tracing(args.langfuse) as client:
-                return run_batch(
-                    Path("examples/candidates_200.json"),
-                    Settings().local_only() if args.ollama else Settings(),
-                    live=args.ollama or args.models,
-                    case_ids=args.case,
-                    langfuse=client,
-                )
-        elif args.command == "benchmark":
-            return benchmark(Path("examples") / f"{args.suite}.json", ModelProvider(Settings()))
-        elif args.command == "sanitize-samples":
-            sanitize_samples(Path("examples"), ModelProvider(Settings()))
-            return 0
-        elif args.command in ("evaluate-samples", "revise-samples"):
-            evaluate_samples(
-                Path("examples"),
-                ModelProvider(Settings()),
-                revise=args.command == "revise-samples",
-            )
-            return 0
-        elif args.command == "review-emails":
-            provider = ModelProvider(Settings(ollama_model=args.model))
-            return review_emails(Path("examples/full_review.json"), provider)
-        elif args.command == "preview-emails":
-            provider = ModelProvider(Settings(ollama_model=args.model))
-            samples = Path("examples/full_emails.json")
-            for case in json.loads(samples.read_text(encoding="utf-8")):
-                draft = provider.generate_email(**case)
-                print(f"Subject: {draft.email_subject}\n\n{draft.email_body}\n", flush=True)
-            return 0
-        elif args.command == "compose-samples":
-            settings = Settings()
-            preview_demo(
-                Path("examples"),
-                settings.runtime_dir / ("reframed-drafts" if args.reframe else "ollama-drafts"),
-                models=ModelProvider(settings),
-                reframe=args.reframe,
-            )
-            return 0
-        elif args.command == "demo":
-            settings = Settings()
-            if args.ollama:
-                settings = settings.local_only()
-            live = args.ollama or args.models
-            with local_tracing(args.langfuse) as client:
-                preview_demo(
-                    Path("examples"),
-                    settings.runtime_dir / ("graph-drafts" if live else "drafts"),
-                    models=ModelProvider(settings) if live else None,
-                    diagram=args.diagram,
-                    langfuse=client,
-                    trace_content=args.trace_content,
-                )
-            return 0
-        else:
+        elif args.command == "preview":
             event = DecisionChange.model_validate_json(args.event.read_bytes())
             result = FeedbackGraph().run(event.model_dump(), thread_id="offline-preview")
             print(f"{result['outcome'].upper()}  {result['reason']}")
+        else:
+            settings = Settings(ollama_model=args.model) if hasattr(args, "model") else Settings()
+            return _examples(args, settings)
     except ValidationError:
         print("Check failed. Invalid input data.", file=sys.stderr)
         return 1

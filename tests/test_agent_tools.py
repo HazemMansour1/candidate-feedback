@@ -219,3 +219,10 @@ def test_missing_qwen_agent_dependency(monkeypatch):
     monkeypatch.setitem(sys.modules, "langchain_ollama", None)
     with pytest.raises(RuntimeError, match="--extra integrations"):
         agent_model()
+
+
+def test_qwen_agent_uses_local_client_only():
+    pytest.importorskip("langchain_ollama")
+    model = agent_model()
+    assert model.base_url == "http://127.0.0.1:11434/"
+    assert model.client_kwargs == {"trust_env": False, "follow_redirects": False}

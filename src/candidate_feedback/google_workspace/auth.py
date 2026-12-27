@@ -104,6 +104,13 @@ def _local_client():
     return flow, vault
 
 
+def _check_grant(credentials) -> None:
+    # Google can omit scope when the requested and granted sets are identical.
+    scopes = credentials.granted_scopes
+    if scopes is not None and set(scopes) != set(SCOPES):
+        raise ValueError("Unexpected grant")
+
+
 def access_token() -> str:
     """Exchange the stored refresh token for a short-lived, in-memory access token."""
     flow, vault = _local_client()
@@ -127,7 +134,8 @@ def access_token() -> str:
     )
     try:
         credentials.refresh(Request())
-        if not credentials.token or set(credentials.granted_scopes or SCOPES) != set(SCOPES):
+        _check_grant(credentials)
+        if not credentials.token:
             raise ValueError("Unexpected grant")
         if credentials.refresh_token and credentials.refresh_token != refresh:
             vault.set_password(login_service(), config["client_id"], credentials.refresh_token)
@@ -175,9 +183,8 @@ def configure_google(*, login: bool) -> None:
             access_type="offline",
             prompt="select_account consent",
         )
-        if not credentials.refresh_token or set(credentials.granted_scopes or SCOPES) != set(
-            SCOPES
-        ):
+        _check_grant(credentials)
+        if not credentials.refresh_token:
             raise ValueError("Unexpected grant")
         vault.set_password(login_service(), credentials.client_id, credentials.refresh_token)
     except Exception:

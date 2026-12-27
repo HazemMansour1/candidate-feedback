@@ -24,6 +24,58 @@ from candidate_feedback.workflow.nodes import (
 from candidate_feedback.workflow.state import FeedbackState, RunContext
 
 
+def _outcome(state: FeedbackState) -> str:
+    return state["outcome"]
+
+
+def _with_context(step, *services):
+    """Pass the same run context to every step without persisting it in state."""
+
+    def run(state, runtime):
+        return step(state, *services, runtime.context)
+
+    return run
+
+
+def _add_review(builder, tracker, provider, destination):
+    """Both local and Google drafts must pass through this review loop."""
+    builder.add_node("generate_email", _with_context(generate_email, tracker, provider))
+    builder.add_node("evaluate_email", _with_context(evaluate_email, tracker, provider))
+    builder.add_node("revise_email", _with_context(revise_email, tracker, provider))
+    builder.add_node("neutral_fallback", _with_context(neutral_fallback))
+
+    builder.add_conditional_edges(
+        "sanitize_feedback", _outcome, {"eligible": "generate_email", "skip": END}
+    )
+    builder.add_conditional_edges(
+        "generate_email", _outcome, {"eligible": "evaluate_email", "skip": END}
+    )
+    builder.add_conditional_edges(
+        "evaluate_email",
+        _outcome,
+        {
+            "approved": destination,
+            "revise": "revise_email",
+            "fallback": "neutral_fallback",
+            "skip": END,
+        },
+    )
+    builder.add_conditional_edges(
+        "revise_email",
+        _outcome,
+        {"eligible": "evaluate_email", "fallback": "neutral_fallback", "skip": END},
+    )
+    builder.add_edge("neutral_fallback", destination)
+
+
+def _run_context(observer: WorkflowTrace | None) -> RunContext:
+    context = RunContext()
+    if observer and observer.trace_content:
+        observer.context = context
+        context.flagged_notes = []
+    return context
+
+
 class FeedbackGraph:
     """Validate events before LangGraph can persist its initial input checkpoint."""
 
@@ -42,86 +94,31 @@ class FeedbackGraph:
         builder.add_node("check_application", check_application)
         builder.add_edge(START, "check_application")
         if tracker is None and provider is None and drafts is None:
-            # The single-event preview has no tracker or feedback samples.
+            # A single-event preview checks eligibility only.
             builder.add_edge("check_application", END)
         elif tracker is None or provider is None:
             raise ValueError("Supply both a tracker and a feedback provider")
         else:
             builder.add_node(
-                "sanitize_feedback",
-                lambda state, runtime: sanitize_feedback(state, tracker, provider, runtime.context),
+                "sanitize_feedback", _with_context(sanitize_feedback, tracker, provider)
             )
             builder.add_conditional_edges(
-                "check_application",
-                lambda state: state["outcome"],
-                {"eligible": "sanitize_feedback", "skip": END},
+                "check_application", _outcome, {"eligible": "sanitize_feedback", "skip": END}
             )
-            if drafts is None and draft_agent is None:
-                builder.add_edge("sanitize_feedback", END)
+            if draft_agent is not None:
+                _add_review(builder, tracker, provider, "draft_agent")
+                builder.add_node("draft_agent", draft_agent)
+                builder.add_edge("draft_agent", END)
+            elif drafts is not None:
+                _add_review(builder, tracker, provider, "save_draft")
+                builder.add_node("save_draft", _with_context(save_draft, tracker, drafts))
+                builder.add_node("update_tracker", _with_context(update_tracker, tracker))
+                builder.add_conditional_edges(
+                    "save_draft", _outcome, {"eligible": "update_tracker", "skip": END}
+                )
+                builder.add_edge("update_tracker", END)
             else:
-                builder.add_node(
-                    "generate_email",
-                    lambda state, runtime: generate_email(
-                        state, tracker, provider, runtime.context
-                    ),
-                )
-                builder.add_node(
-                    "evaluate_email",
-                    lambda state, runtime: evaluate_email(
-                        state, tracker, provider, runtime.context
-                    ),
-                )
-                builder.add_node(
-                    "revise_email",
-                    lambda state, runtime: revise_email(state, tracker, provider, runtime.context),
-                )
-                builder.add_node(
-                    "neutral_fallback",
-                    lambda state, runtime: neutral_fallback(state, runtime.context),
-                )
-                if draft_agent is not None:
-                    destination = "draft_agent"
-                    builder.add_node(destination, draft_agent)
-                    builder.add_edge(destination, END)
-                else:
-                    destination = "save_draft"
-                    builder.add_node(
-                        "save_draft",
-                        lambda state, runtime: save_draft(state, tracker, drafts, runtime.context),
-                    )
-                    builder.add_node(
-                        "update_tracker",
-                        lambda state, runtime: update_tracker(state, tracker, runtime.context),
-                    )
-                    builder.add_conditional_edges(
-                        "save_draft",
-                        lambda state: state["outcome"],
-                        {"eligible": "update_tracker", "skip": END},
-                    )
-                    builder.add_edge("update_tracker", END)
-                builder.add_conditional_edges(
-                    "evaluate_email",
-                    lambda state: state["outcome"],
-                    {
-                        "approved": destination,
-                        "revise": "revise_email",
-                        "fallback": "neutral_fallback",
-                        "skip": END,
-                    },
-                )
-                builder.add_conditional_edges(
-                    "revise_email",
-                    lambda state: state["outcome"],
-                    {"eligible": "evaluate_email", "fallback": "neutral_fallback", "skip": END},
-                )
-                builder.add_edge("neutral_fallback", destination)
-                for source, target in (
-                    ("sanitize_feedback", "generate_email"),
-                    ("generate_email", "evaluate_email"),
-                ):
-                    builder.add_conditional_edges(
-                        source, lambda state: state["outcome"], {"eligible": target, "skip": END}
-                    )
+                builder.add_edge("sanitize_feedback", END)
         self._graph = builder.compile(checkpointer=checkpointer)
 
     def run(
@@ -132,10 +129,7 @@ class FeedbackGraph:
         observer: WorkflowTrace | None = None,
     ) -> FeedbackState:
         change = DecisionChange.model_validate(event)
-        context = RunContext()
-        if observer and observer.trace_content:
-            observer.context = context
-            context.flagged_notes = []
+        context = _run_context(observer)
         with tracing_context(enabled=False):
             return self._graph.invoke(
                 {"change": change.model_dump()},
@@ -150,10 +144,7 @@ class FeedbackGraph:
         self, change: DecisionChange, *, observer: WorkflowTrace | None = None
     ) -> FeedbackState:
         """Run a live application without checkpointing private Google data."""
-        context = RunContext()
-        if observer and observer.trace_content:
-            observer.context = context
-            context.flagged_notes = []
+        context = _run_context(observer)
         with tracing_context(enabled=False):
             return await self._graph.ainvoke(
                 {"change": change.model_dump()},

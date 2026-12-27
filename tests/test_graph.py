@@ -10,11 +10,9 @@ from candidate_feedback.schemas import DecisionChange, DraftReceipt, SanitizedFe
 from candidate_feedback.workflow.graph import FeedbackGraph
 from candidate_feedback.workflow.state import FeedbackState
 
-EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
-
-
-def load_event(filename: str) -> dict[str, object]:
-    return DecisionChange.model_validate_json((EXAMPLES / filename).read_bytes()).model_dump()
+EVENT = DecisionChange.model_validate_json(
+    (Path(__file__).resolve().parents[1] / "examples/rejected.json").read_bytes()
+).model_dump()
 
 
 @pytest.mark.parametrize(
@@ -37,7 +35,7 @@ def load_event(filename: str) -> dict[str, object]:
     ],
 )
 def test_eligibility(changes, expected):
-    change = load_event("rejected.json") | changes
+    change = EVENT | changes
     assert FeedbackGraph().run(change, thread_id="test")["outcome"] == expected
 
 
@@ -56,15 +54,19 @@ def test_eligibility(changes, expected):
 )
 def test_malformed_or_private_fields_rejected(invalid):
     with pytest.raises(ValidationError):
-        DecisionChange.model_validate(load_event("rejected.json") | invalid)
+        DecisionChange.model_validate(EVENT | invalid)
 
 
 def test_reopen_sqlite_and_keep_applications_separate(tmp_path):
     database = str(tmp_path / "threads.sqlite")
     with SqliteSaver.from_conn_string(database) as saver:
         graph = FeedbackGraph(saver)
-        graph.run(load_event("already-drafted.json"), thread_id="demo:A01")
-        graph.run(load_event("rejected.json"), thread_id="demo:A02")
+        graph.run(
+            EVENT
+            | {"application_id": "A01", "feedback_status": "Draft created", "has_draft": True},
+            thread_id="demo:A01",
+        )
+        graph.run(EVENT, thread_id="demo:A02")
     with SqliteSaver.from_conn_string(database) as saver:
         restored = FeedbackGraph(saver)
         state_a = restored.snapshot("demo:A01")
@@ -78,7 +80,7 @@ def test_reopen_sqlite_and_keep_applications_separate(tmp_path):
 
 
 def test_state_merges_safe_feedback_and_receipt(tmp_path):
-    """Simulate two future node updates without calling a model or Gmail."""
+    """Check that state stores only safe feedback and the receipt."""
 
     def sanitize(state: FeedbackState):
         feedback = SanitizedFeedback(
@@ -100,7 +102,7 @@ def test_state_merges_safe_feedback_and_receipt(tmp_path):
     builder.add_edge("sanitize", "save_draft")
     builder.add_edge("save_draft", END)
     config = {"configurable": {"thread_id": "demo:A02"}}
-    change = load_event("rejected.json")
+    change = EVENT
     with SqliteSaver.from_conn_string(str(tmp_path / "state.sqlite")) as saver:
         graph = builder.compile(checkpointer=saver)
         with tracing_context(enabled=False):
@@ -115,7 +117,7 @@ def test_state_merges_safe_feedback_and_receipt(tmp_path):
 def test_private_notes_rejected_before_first_checkpoint(tmp_path):
     with SqliteSaver.from_conn_string(str(tmp_path / "private.sqlite")) as saver:
         graph = FeedbackGraph(saver)
-        change = load_event("rejected.json") | {"interview_notes": "sensitive example"}
+        change = EVENT | {"interview_notes": "sensitive example"}
         with pytest.raises(ValidationError):
             graph.run(change, thread_id="demo:A02")
         assert not list(saver.list(None))

@@ -80,8 +80,9 @@ def test_login(client, vault, monkeypatch, capsys):
     assert "fake-token" not in capsys.readouterr().out
 
 
-def test_unexpected_grant(client, vault, monkeypatch):
-    response = SimpleNamespace(refresh_token="fake-token", granted_scopes=["unexpected"])
+@pytest.mark.parametrize("scopes", [[], ["unexpected"], auth.SCOPES[:-1]])
+def test_unexpected_grant(client, vault, monkeypatch, scopes):
+    response = SimpleNamespace(refresh_token="fake-token", granted_scopes=scopes)
     monkeypatch.setattr(
         type(auth.desktop_flow(client)), "run_local_server", Mock(return_value=response)
     )

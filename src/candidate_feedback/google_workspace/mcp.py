@@ -13,13 +13,18 @@ SERVERS = {
 
 @asynccontextmanager
 async def connect(url: str, token: str):
+    if url not in SERVERS.values():
+        raise ValueError("Expected a configured Google Workspace MCP server.")
     import httpx
     from mcp import ClientSession
     from mcp.client.streamable_http import streamable_http_client
 
     async with (
         httpx.AsyncClient(
-            headers={"Authorization": f"Bearer {token}"}, timeout=30, follow_redirects=False
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=30,
+            follow_redirects=False,
+            trust_env=False,
         ) as http,
         streamable_http_client(url, http_client=http) as (reader, writer, _),
         ClientSession(reader, writer) as session,

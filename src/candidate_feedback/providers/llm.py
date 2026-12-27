@@ -14,7 +14,7 @@ from candidate_feedback.schemas import (
     GeneratedEmail,
     SanitizedFeedback,
 )
-from candidate_feedback.settings import ProviderName, Settings
+from candidate_feedback.settings import LOCAL_AGENT_MODEL, STEPS, ProviderName, Settings
 from candidate_feedback.workflow.drafting import (
     editable_email,
     fallback_email,
@@ -25,16 +25,26 @@ Response = TypeVar("Response", bound=BaseModel)
 PROMPTS = Path(__file__).resolve().parents[1] / "prompts"
 
 
+def check_models(settings: Settings) -> None:
+    """Verify only the providers required by this installation."""
+    cloud = settings.cloud_steps
+    if cloud:
+        gemini.check_connection(settings)
+        print("Gemini key accepted.")
+    required = {settings.ollama_model} if set(STEPS[:-1]) - cloud else set()
+    if "agent" not in cloud:
+        required.add(LOCAL_AGENT_MODEL)
+    if required:
+        ollama.check_models(settings, required)
+        print("Local models available.")
+
+
 class _CheckResponse(BaseModel):
     answer: StrictInt
 
 
 class ModelProvider:
     def __init__(self, settings: Settings):
-        host = settings.ollama_host
-        if host.host not in {"127.0.0.1", "localhost", "[::1]"}:
-            raise ValueError("Use a local loopback address for FEEDBACK_OLLAMA_HOST.")
-        self.host = str(host).rstrip("/")
         self.settings = settings
         stages = (
             settings.sanitize_provider,

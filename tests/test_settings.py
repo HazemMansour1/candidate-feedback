@@ -8,13 +8,6 @@ from candidate_feedback.settings import Settings
 STEPS = ("sanitize", "generate", "evaluate", "revise", "agent")
 
 
-@pytest.fixture(autouse=True)
-def clean_providers(monkeypatch):
-    monkeypatch.delenv("FEEDBACK_PROVIDER", raising=False)
-    for step in STEPS:
-        monkeypatch.delenv(f"FEEDBACK_{step.upper()}_PROVIDER", raising=False)
-
-
 def providers(settings):
     return [getattr(settings, f"{step}_provider") for step in STEPS]
 
@@ -45,3 +38,19 @@ def test_local_steps_override_cloud_default():
 def test_invalid_provider():
     with pytest.raises(ValidationError, match="provider"):
         Settings(_env_file=None, provider="unknown")
+
+
+def test_shell_overrides_dotenv(monkeypatch, tmp_path):
+    (tmp_path / ".env").write_text("FEEDBACK_OLLAMA_MODEL=from-file\n", encoding="utf8")
+    assert Settings().ollama_model == "from-file"
+    monkeypatch.setenv("FEEDBACK_OLLAMA_MODEL", "from-shell")
+    assert Settings().ollama_model == "from-shell"
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["https://example.com", "http://user:pass@localhost", "http://127.0.0.1/api?key=value"],
+)
+def test_only_local_ollama_origins(url):
+    with pytest.raises(ValidationError, match="loopback"):
+        Settings(ollama_host=url)

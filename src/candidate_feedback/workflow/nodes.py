@@ -21,12 +21,13 @@ def check_application(state: FeedbackState) -> dict[str, object]:
         outcome, reason = "eligible", "New rejection awaiting feedback"
 
     update: dict[str, object] = {"outcome": outcome, "reason": reason}
-    # A new event can reuse a checkpointed thread from a previous rejection.
+    # Clear results when a new event reuses a checkpointed thread.
     for key, empty in (
         ("feedback", {}),
         ("receipt", {}),
         ("revisions", 0),
         ("used_fallback", False),
+        ("tool_calls", []),
     ):
         if key in state:
             update[key] = empty

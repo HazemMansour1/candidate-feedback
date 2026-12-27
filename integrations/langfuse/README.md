@@ -32,7 +32,7 @@ Allow a few seconds for ingestion. Each of the eight rows has its own timeline.
 Three stop at `check_application`. Five reach `update_tracker`. Look at the
 root metadata for the outcome and revision count of saved drafts.
 The neutral template means there was no usable feedback. The neutral fallback
-means the last revision still failed review.
+means a revision repeated a rejected draft or both revisions failed review.
 
 Add `--ollama` for a live model run in another fresh directory. Both modes
 record node timing and routing without exporting graph state, names, IDs,
@@ -53,7 +53,7 @@ metadata includes the model name or `Offline demo`. Content tracing is optional.
 | `first_pass_approved` | Share of completed personalization attempts approved without revision |
 | `revision_count` | Mean number of edits per completed personalization attempt |
 | `revision_success` | Share of revised applications approved within two edits |
-| `neutral_fallback` | Share of completed personalization attempts that exhausted the edits |
+| `neutral_fallback` | Share of completed personalization attempts that used a neutral fallback |
 
 Skipped rows have no scores. Neutral templates and failures only count toward
 completion. Approval measures the evaluator's verdict, not independent review
@@ -95,6 +95,15 @@ Detailed traces persist in Docker volumes. The demo checks the source,
 tracker and example email domain, and masks the candidate's first name,
 application ID and email addresses. These checks cannot anonymize arbitrary
 free text. Never put real candidate data in the example files.
+
+## Live Google workflow
+
+The wizard enables timing and scores when you choose local tracing.
+An uncertain delivery (`needs_review`) records `workflow_completed = 0`.
+Expand `draft_agent` to inspect the individual tool calls. For fictional
+rows ending in `@example.com` only, you can opt into notes and email content
+by setting `FEEDBACK_LIVE_TRACE_CONTENT=true` and restarting. Free text may
+contain personal details even after masking. Keep this disabled for real data.
 
 ## Stop Langfuse
 

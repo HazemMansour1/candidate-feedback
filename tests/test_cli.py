@@ -1,8 +1,9 @@
 import socket
 import sys
 
+import pytest
+
 from candidate_feedback.cli import main
-from candidate_feedback.settings import Settings
 
 
 def test_check_is_offline_and_does_not_modify_existing_data(tmp_path, monkeypatch, capsys):
@@ -32,10 +33,8 @@ def test_invalid_preview_does_not_echo_input(tmp_path, monkeypatch, capsys):
     assert "private-text" not in output.err + output.out
 
 
-def test_settings_can_be_overridden(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    (tmp_path / ".env").write_text("FEEDBACK_SHEET_TAB=Demo\n", encoding="utf-8")
-    monkeypatch.delenv("FEEDBACK_SHEET_TAB", raising=False)
-    assert Settings().sheet_tab == "Demo"
-    monkeypatch.setenv("FEEDBACK_SHEET_TAB", "Applications")
-    assert Settings().sheet_tab == "Applications"
+def test_pairing_requires_tracker(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["candidate-feedback", "google-auth", "--pair"])
+    with pytest.raises(SystemExit):
+        main()
+    assert "--pair requires --tracker" in capsys.readouterr().err

@@ -78,7 +78,8 @@ then [nodes.py](src/candidate_feedback/workflow/nodes.py) for what each step doe
 
 | Inside [src/candidate_feedback](src/candidate_feedback/) | Responsibility |
 | --- | --- |
-| `cli.py`, `webhook.py` | Terminal commands and incoming rejection events |
+| `cli.py`, `setup.py` | Terminal commands and the setup wizard |
+| `start.py`, `webhook.py` | Cloudflare tunnel, signed Sheets events and duplicate checks |
 | `settings.py`, `schemas.py` | Local configuration and Pydantic data contracts |
 | [workflow/](src/candidate_feedback/workflow/) | LangGraph, state, revisions, fallback and email formatting |
 | [providers/](src/candidate_feedback/providers/) | Offline replay and per-step Qwen or Gemini selection |
@@ -87,6 +88,17 @@ then [nodes.py](src/candidate_feedback/workflow/nodes.py) for what each step doe
 | [local/](src/candidate_feedback/local/) | In-memory tracker and local draft files |
 | [observability/](src/candidate_feedback/observability/) | Metrics and optional [Langfuse](integrations/langfuse/README.md) traces |
 | [experiments/](src/candidate_feedback/experiments/) | Demos and benchmarks using [fictional inputs](examples/) |
+
+The [local demo graph](docs/workflow.png) and live workflow share the same
+review loop. A repeated draft or two unsuccessful revisions trigger a neutral
+fallback. In the live workflow, the [draft agent](src/candidate_feedback/google_workspace/agent.py)
+checks the application and existing draft, verifies a new Gmail draft, then
+records it in Sheets. There is no send tool.
+
+Outside the Python package, [integrations/](integrations/) contains Apps Script
+and the Langfuse launcher. [Examples](examples/) are fictional inputs.
+[Scripts](scripts/) reproduce past model studies. The [tests](tests/) use
+temporary settings and simulated Google services.
 
 ## Choose models
 
@@ -109,10 +121,24 @@ The offline demo replays prepared examples without calling a model.
 | [neutral.txt](src/candidate_feedback/prompts/neutral.txt) | Provide a static email when evidence is missing or revisions fail |
 
 Python supplies the greeting and signature. The writer, reviewer and reviser
-receive the role and sanitized observations. The name, address, raw notes and
-flagged text stay out of their inputs.
+receive the role and sanitized observations. Python keeps the recipient, greeting,
+raw notes field and removed remarks out of those requests. A model can
+still misclassify text. Review every draft before sending.
 
-I'll update the documentation as the project develops.
+## Check your installation
+
+With the dependencies installed, run these checks from the project root.
+
+```sh
+uv run --no-sync pytest -q
+uv run --no-sync ruff check .
+uv run --no-sync candidate-feedback batch
+```
+
+The offline batch should report 170 triggers, 30 skips and zero unexpected
+routes. Tests for optional integrations run when their dependencies are installed.
+Keep API keys, OAuth files, local drafts and traces private. For a failed
+Gmail or Sheets write, [check both services before retrying](integrations/google_sheets/README.md#each-session).
 
 ## License
 

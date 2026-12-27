@@ -3,10 +3,12 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AnyHttpUrl, Field, SecretStr
+from pydantic import AnyHttpUrl, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ProviderName = Literal["qwen", "gemini"]
+STEPS = ("sanitize", "generate", "evaluate", "revise", "agent")
+LOCAL_AGENT_MODEL = "qwen3:8b"
 
 
 def _default_provider(data: dict) -> ProviderName:
@@ -41,20 +43,29 @@ class Settings(BaseSettings):
     evaluate_thinking: bool = False
     evaluate_temperature: float = Field(default=0.0, ge=0, allow_inf_nan=False)
     revise_temperature: float = Field(default=0.4, ge=0, allow_inf_nan=False)
-    sheet_tab: str = Field(default="Applications", min_length=1)
     spreadsheet_id: str = ""
     live_langfuse: bool = False
     live_trace_content: bool = False
 
+    @field_validator("ollama_host")
+    @classmethod
+    def local_ollama(cls, url: AnyHttpUrl) -> AnyHttpUrl:
+        if (
+            url.host not in {"127.0.0.1", "localhost", "[::1]"}
+            or url.username
+            or url.password
+            or url.query
+            or url.fragment
+            or url.path != "/"
+        ):
+            raise ValueError("Use a loopback URL with only a host and port for Ollama.")
+        return url
+
+    @property
+    def cloud_steps(self) -> set[str]:
+        return {step for step in STEPS if getattr(self, f"{step}_provider") == "gemini"}
+
     def local_only(self) -> "Settings":
         """Explicit local commands must never send data to Gemini."""
-        return self.model_copy(
-            update={
-                "provider": "qwen",
-                "sanitize_provider": "qwen",
-                "generate_provider": "qwen",
-                "evaluate_provider": "qwen",
-                "revise_provider": "qwen",
-                "agent_provider": "qwen",
-            }
-        )
+        overrides = {f"{step}_provider": "qwen" for step in STEPS}
+        return self.model_copy(update={"provider": "qwen", **overrides})

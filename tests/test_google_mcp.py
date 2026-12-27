@@ -28,3 +28,12 @@ def test_one_failure_still_checks_other_service(monkeypatch, capsys):
     output = capsys.readouterr().out
     assert "get_values" in output
     assert "test-token" not in output + str(error.value)
+
+
+def test_reject_unconfigured_destination():
+    async def connect():
+        async with mcp.connect("https://untrusted.invalid", "test-token"):
+            pytest.fail("Unconfigured server reached")
+
+    with pytest.raises(ValueError, match="configured Google"):
+        asyncio.run(connect())

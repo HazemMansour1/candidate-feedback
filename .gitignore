@@ -20,6 +20,7 @@ Thumbs.db
 # OAuth, webhook configuration and local credentials
 .env
 .env.*
+*.env
 !.env.example
 .secrets/
 secrets/

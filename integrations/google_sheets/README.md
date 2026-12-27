@@ -53,7 +53,7 @@ The first row must match [the tracker headers](../../src/candidate_feedback/goog
 | C | Email | Gmail draft recipient |
 | D | Position | Role under review |
 | E | Decision | Recruiter changes this to Rejected |
-| F | Interview Notes | Evidence for the local model |
+| F | Interview Notes | Input to the configured sanitizer. Gemini sends this field to Google |
 | G | Feedback Status | Starts as Not started and becomes Draft created |
 | H | Draft ID | Starts empty and stores the verified Gmail draft ID |
 
@@ -82,14 +82,22 @@ it available for review. Stop it with `uv run python integrations/langfuse/local
 The command checks the model providers, Google access, tracker headers and
 the public tunnel route before publishing the signed URL in J1. The script
 verifies that address on each edit and sends a timestamped signature with
-the event instead of the shared secret. Keep the machine clock accurate.
+the event. Keep the machine clock accurate. The receiver accepts signed
+events up to 4 KiB and within five minutes of its clock. It ignores a repeated
+signature during that window while running. Older scripts that send the token
+directly must be updated to [Code.gs](Code.gs).
 The CLI cannot confirm installation of the trigger. Test one fictional row
 after the first setup. There is no automatic replay of edits while offline.
 
 Press Ctrl+C to mark J1 offline, stop the tunnel, and let accepted requests
-finish. A new start replaces the old signed address. Check Gmail and Sheets
-before retrying an uncertain write. Preserve unresolved IDs across restarts
-with `FEEDBACK_REVIEW_IDS` in the shell (space separated).
+finish. A new start replaces the old signed address.
+
+**After a crash or an uncertain write**, check Gmail and Sheets before retrying.
+A draft may exist even if the sheet update failed. Pending events and the list
+of unresolved writes are held in memory. To block unresolved application IDs
+on the next start, set `FEEDBACK_REVIEW_IDS` in the shell (space separated).
+Only the webhook uses that list. Avoid manual `google-run` retries until you
+have checked the draft.
 
 The [FastAPI receiver](../../src/candidate_feedback/webhook.py) reads the application
 ID and previous and current decisions. The workflow reads the latest row via
