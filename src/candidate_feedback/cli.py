@@ -45,6 +45,7 @@ def check_environment(settings: Settings) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("start", help="Run the Google Sheets webhook and Cloudflare tunnel")
     commands.add_parser("setup", help="Configure providers and optional integrations interactively")
     commands.add_parser("google-tools", help="List Gmail and Sheets MCP tools without calling them")
     live = commands.add_parser("google-run", help="Prepare one unsent Gmail draft from Sheets")
@@ -101,6 +102,10 @@ def main() -> int:
         parser.error("--trace-content requires --langfuse")
 
     try:
+        if args.command == "start":
+            from candidate_feedback.start import start
+
+            return start()
         if args.command == "setup":
             from candidate_feedback.setup import setup
 

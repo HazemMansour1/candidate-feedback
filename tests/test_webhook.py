@@ -70,3 +70,22 @@ def test_failed_write_blocks_retry(client):
     assert client.post(URL, json=EVENT, headers=AUTH).status_code == 202
     assert client.post(URL, json=EVENT, headers=AUTH).status_code == 409
     webhook.run_live.assert_awaited_once()
+
+
+def test_tunnel_health_and_signed_event(client):
+    assert client.get("/health").json() == {"instance": client.app.state.instance}
+    body = b'{"application_id":"A002","previous_decision":null,"decision":"Rejected"}'
+    stamp = int(webhook.time.time())
+    signature = webhook.sign(SECRET, f"event:{stamp}:".encode() + body)
+    headers = {"Authorization": f"Feedback {stamp}.{signature}", "Content-Type": "application/json"}
+    assert client.post(URL, content=body + b" ", headers=headers).status_code == 401
+    assert client.post(URL, content=body, headers=headers).status_code == 202
+    webhook.run_live.assert_awaited_once()
+
+
+def test_stale_signed_event(client):
+    stamp = int(webhook.time.time()) - 600
+    signature = webhook.sign(SECRET, f"event:{stamp}:".encode() + b"{}")
+    headers = {"Authorization": f"Feedback {stamp}.{signature}"}
+    assert client.post(URL, content=b"{}", headers=headers).status_code == 401
+    webhook.run_live.assert_not_awaited()

@@ -41,9 +41,37 @@ The first row must match [the tracker headers](../../src/candidate_feedback/goog
 | G | Feedback Status | Starts as Not started and becomes Draft created |
 | H | Draft ID | Starts empty and stores the verified Gmail draft ID |
 
-Set `WEBHOOK_URL` and `WEBHOOK_TOKEN` in the bound script's private properties.
-The current script expects a Cloudflare Quick Tunnel URL ending in
-`/webhooks/rejection`. Update the URL if the tunnel restarts.
+### One-time setup
+
+1. Install [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) on PATH. Reserve **Applications!J1** for the tunnel address.
+   Keep the tracker private. Use a single running instance per tracker.
+2. In **Extensions → Apps Script**, save [Code.gs](Code.gs) in the bound project.
+   Existing users replace the old handler once and keep their trigger and token.
+   The old `WEBHOOK_URL` property is ignored.
+3. Set `WEBHOOK_TOKEN` in Script Properties to a password-manager-generated
+   random value (at least 32 characters from A–Z, a–z, digits, hyphen and underscore).
+   Never put it in the spreadsheet. On the first start, enter the same value in
+   the hidden terminal prompt. It is stored in your OS credential store.
+4. Create one installable **From spreadsheet → On edit** trigger for
+   `handleDecisionEdit` and authorize it using the tracker account.
+
+### Each session
+
+Run `uv run candidate-feedback start`. If tracing is enabled, Docker must be
+running. The launcher starts the local Langfuse stack if needed and leaves
+it available for review. Stop it with `uv run python integrations/langfuse/local.py stop`.
+
+The command checks the model providers, Google access, tracker headers and
+the public tunnel route before publishing the signed URL in J1. The script
+verifies that address on each edit and sends a timestamped signature with
+the event instead of the shared secret. Keep the machine clock accurate.
+The CLI cannot confirm installation of the trigger. Test one fictional row
+after the first setup. There is no automatic replay of edits while offline.
+
+Press Ctrl+C to mark J1 offline, stop the tunnel, and let accepted requests
+finish. A new start replaces the old signed address. Check Gmail and Sheets
+before retrying an uncertain write. Preserve unresolved IDs across restarts
+with `FEEDBACK_REVIEW_IDS` in the shell (space separated).
 
 The [FastAPI receiver](../../src/candidate_feedback/webhook.py) reads the application
 ID and previous and current decisions. The workflow reads the latest row via

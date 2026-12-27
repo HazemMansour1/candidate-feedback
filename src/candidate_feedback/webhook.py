@@ -1,9 +1,12 @@
 """Local receiver for single Google Sheets rejection edits."""
 
 import asyncio
+import base64
+import hmac
 import logging
 import os
 import secrets
+import time
 from typing import Literal
 
 from fastapi import BackgroundTasks, FastAPI, Request
@@ -35,18 +38,43 @@ class RejectionEvent(BaseModel):
         return self
 
 
+def sign(secret: str, message: bytes) -> str:
+    digest = hmac.digest(secret.encode(), message, "sha256")
+    return base64.b64encode(digest).decode("ascii")
+
+
+async def authenticated(request: Request, secret: str) -> bool:
+    headers = request.headers.getlist("authorization")
+    if len(headers) != 1:
+        return False
+    header = headers[0]
+    if not header.startswith("Feedback "):
+        return secrets.compare_digest(header.encode(), f"Bearer {secret}".encode())
+    stamp, _, signature = header[9:].partition(".")
+    if not (stamp.isascii() and stamp.isdigit() and len(stamp) == 10):
+        return False
+    if abs(time.time() - int(stamp)) > 300 or not signature.isascii():
+        return False
+    body = await request.body()
+    expected = sign(secret, f"event:{stamp}:".encode() + body)
+    return secrets.compare_digest(signature, expected)
+
+
 def create_app() -> FastAPI:
     vault = credential_store()
     secret = vault.get_password(SERVICE, ACCOUNT)
     if not secret or len(secret) < 32:
         raise RuntimeError("Configure a webhook secret before starting the server.")
-    expected = f"Bearer {secret}".encode()
     app = FastAPI(openapi_url=None)
+    app.state.instance = secrets.token_hex(16)
 
     @app.middleware("http")
     async def authenticate(request: Request, call_next):
-        headers = request.headers.getlist("authorization")
-        if len(headers) != 1 or not secrets.compare_digest(headers[0].encode(), expected):
+        if request.method == "GET" and request.url.path == "/health":
+            return JSONResponse(
+                {"instance": app.state.instance}, headers={"Cache-Control": "no-store"}
+            )
+        if not await authenticated(request, secret):
             return JSONResponse(
                 {"detail": "Unauthorized"}, 401, headers={"WWW-Authenticate": "Bearer"}
             )
@@ -76,6 +104,8 @@ def create_app() -> FastAPI:
                 )
             if result["outcome"] not in {"completed", "skip"}:
                 review.add(key)
+            if result["outcome"] == "completed":
+                logger.info("%r: Gmail draft verified and Sheets updated", key)
             logger.info("Feedback workflow %r: %s", key, result["outcome"])
         except Exception as exc:
             # The draft may already exist if the tracker write failed.
@@ -90,6 +120,7 @@ def create_app() -> FastAPI:
             return JSONResponse({"status": "needs_review"}, 409)
         if event.application_id in pending:
             return {"status": "pending"}
+        logger.info("Rejection received for %r", event.application_id)
         pending.add(event.application_id)
         tasks.add_task(process, event)
         return {"status": "accepted"}

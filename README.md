@@ -27,7 +27,15 @@ Use fictional data. For [Google setup](integrations/google_sheets/README.md),
 enter the tracker link, then verify your saved login or sign in via browser.
 Google verification happens before Langfuse setup. Cancelling the final save
 leaves `.env` untouched and keeps any new Google login. Follow the printed
-install and sample commands. Langfuse startup and the edit trigger are separate.
+install and sample commands. For optional tracing, start Docker first.
+
+## Start the live workflow
+
+After setup, install the dependencies printed by the wizard and complete the
+[one-time Apps Script setup](integrations/google_sheets/README.md#automatic-trigger).
+Run `uv run candidate-feedback start`. Wait for the ready message, then change
+one fictional application to **Rejected**. Review the draft in Gmail. Ctrl+C
+stops the tunnel and webhook. The next run updates the address automatically.
 
 ## Try it offline
 

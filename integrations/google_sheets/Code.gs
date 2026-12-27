@@ -2,17 +2,17 @@
 function handleDecisionEdit(e) {
   const event = rejectionEvent_(e);
   if (!event) return;
-  const config = PropertiesService.getScriptProperties();
-  const url = config.getProperty('WEBHOOK_URL');
-  const token = config.getProperty('WEBHOOK_TOKEN');
-  if (!token || !/^https:\/\/[a-z0-9-]+\.trycloudflare\.com\/webhooks\/rejection$/.test(url)) {
-    throw new Error('Configure WEBHOOK_URL and WEBHOOK_TOKEN in Script Properties.');
-  }
+  const token = PropertiesService.getScriptProperties().getProperty('WEBHOOK_TOKEN');
+  const address = e.range.getSheet().getRange('J1').getValue();
+  const url = feedbackUrl_(address, token);
+  const body = JSON.stringify(event);
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const signature = sign_('event:' + timestamp + ':' + body, token);
   const response = UrlFetchApp.fetch(url, {
     method: 'post',
     contentType: 'application/json',
-    headers: {Authorization: 'Bearer ' + token},
-    payload: JSON.stringify(event),
+    headers: {Authorization: 'Feedback ' + timestamp + '.' + signature},
+    payload: body,
     followRedirects: false,
     muteHttpExceptions: true
   });
@@ -21,6 +21,19 @@ function handleDecisionEdit(e) {
     throw new Error('Webhook returned HTTP ' + response.getResponseCode());
   }
   e.source.toast('Feedback request queued: ' + event.application_id, 'Candidate Feedback', 8);
+}
+
+function sign_(message, token) {
+  return Utilities.base64Encode(Utilities.computeHmacSha256Signature(message, token));
+}
+
+function feedbackUrl_(address, token) {
+  const [url, signature] = String(address).split('|');
+  if (!token || !/^https:\/\/[a-z0-9-]+\.trycloudflare\.com\/webhooks\/rejection$/.test(url) ||
+      sign_('tunnel:' + url, token) !== signature) {
+    throw new Error('Start Candidate Feedback and check the shared WEBHOOK_TOKEN.');
+  }
+  return url;
 }
 
 function rejectionEvent_(e) {
