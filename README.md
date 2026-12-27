@@ -9,6 +9,9 @@ and sends it. The assistant has no send action.
 
 ## Guided setup
 
+**Connecting Gmail and Google Sheets?** [Create your Google credentials with screenshots](docs/google-credentials.md)
+before starting the wizard. Skip this for the [offline demo](#try-it-offline).
+
 From the cloned project, install [uv](https://docs.astral.sh/uv/) and run:
 
 ```sh
@@ -87,7 +90,7 @@ then [nodes.py](src/candidate_feedback/workflow/nodes.py) for what each step doe
 
 ## Choose models
 
-Qwen runs locally by default. You can [choose Qwen or Gemini for each step](docs/configuration.md#choose-a-provider-for-each-step)
+Qwen runs locally by default. You can [choose Qwen or Gemini for each step](docs/configuration.md#choose-a-provider)
 and test the configuration with `uv run --no-sync candidate-feedback demo --models`.
 Selecting Gemini sends that step's input to Google. Use fictional examples for cloud testing.
 

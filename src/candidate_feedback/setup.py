@@ -56,12 +56,9 @@ PERSONAL_SETUP = (
 
 
 def _connect_google(tracker) -> bool:
-    console.print("Personal Gmail? Open Google's one-page setup:", PERSONAL_SETUP, soft_wrap=True)
-    console.print(
-        "Create or select a project, name the Desktop app and keep AI agent selected. "
-        "Review Google's terms and download the client JSON. Sign in with that same account. "
-        "Already have a Desktop client? Use its JSON below."
-    )
+    console.print("Google credentials guide with screenshots: docs/google-credentials.md")
+    console.print("Optional Google personal setup:", PERSONAL_SETUP, soft_wrap=True)
+    console.print("Use your Desktop OAuth JSON. Sign in with the account you authorized.")
     source = Path(
         ask.path("Path to the downloaded JSON").unsafe_ask().strip().strip('"')
     ).expanduser()
@@ -73,7 +70,7 @@ def _connect_google(tracker) -> bool:
 
 
 def _verify_google(tracker):
-    console.print("If Google shows 403, press Q here and use personal setup with your own account.")
+    console.print("Google 403? Press Q here and check the test email in step 3 of the guide.")
     console.print("Connecting to Google to check Gmail tools and tracker headers…")
     # A fresh base install can use the cloud extra without changing the running environment.
     if not all(find_spec(name) for name in ("google_auth_oauthlib", "keyring", "mcp")):

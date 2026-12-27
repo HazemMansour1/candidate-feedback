@@ -2,12 +2,8 @@
 
 ## Connect your account
 
-1. For a personal Google account, open [Google's desktop quick setup](https://console.cloud.google.com/auth/overview/personal?apis=ws%2Cwsmcp%2Ctasksmcp&clientType=desktop&isAgent=true).
-   Create or select a personal project, name the Desktop app, keep the AI agent option selected,
-   review the terms and download the OAuth JSON. Keep it outside the repository.
-   Use this same account throughout. Google enables Workspace services automatically.
-   See [Google's guide](https://developers.google.com/workspace/guides/configure-mcp-servers)
-   for managed accounts or manual setup. A managed account may require admin approval.
+1. [Follow the Google credentials guide with screenshots](../../docs/google-credentials.md)
+   through step 4 to download your Desktop OAuth JSON. Use the same account throughout.
 2. [Make a private copy of the template](https://docs.google.com/spreadsheets/d/1Ad-xTmuhgAOqgmBgk7bYp2d2LihW7paqYV-Bxe-Kuek/copy).
    It includes five fictional applicants and a bound script. Reload if the menu is missing.
    Keep the copy private. Editors can change the script and access its secrets.
