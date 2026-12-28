@@ -2,7 +2,15 @@
 
 Mark an application **Rejected** in Google Sheets. The agent drafts a personalized response, checks it against job-related interview feedback, and saves it in **Gmail Drafts** for a recruiter to review. It has no send tool.
 
-[Architecture](#architecture) · [How to run](#how-to-run) · [Tests and traces](#tests-and-traces) · [Code guide](#code-guide)
+[Demo](#demo) · [Architecture](#architecture) · [How to run](#how-to-run) · [Tests and traces](#tests-and-traces) · [Code guide](#code-guide)
+
+## Demo
+
+Follow Lobna’s fictional application from Google Sheets to Gmail Drafts in **1 minute 5 seconds**. See which interview notes the agent filters out and how Langfuse traces the review and draft creation.
+
+https://github.com/user-attachments/assets/6e2f47bf-5c30-4cc4-bc5e-5bde28f8273f
+
+## Example feedback
 
 ![Lobna’s QA Engineer draft keeps feedback about software principles and access control and leaves out the comment about her clothing.](docs/images/feedback-example.svg)
 
