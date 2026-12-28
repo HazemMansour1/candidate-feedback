@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from candidate_feedback.experiments.demo import preview_demo
+from candidate_feedback.experiments.samples import compose_samples
 from candidate_feedback.observability.metrics import WorkflowMetrics, application_scores
 from candidate_feedback.providers.llm import ModelProvider
 from candidate_feedback.settings import Settings
@@ -38,7 +38,7 @@ def test_rates_count_applications_not_individual_revisions():
             },
             3,
         )
-    report = metrics.summary("demo")
+    report = metrics.summary("batch")
     assert "First-pass approval    1/3 (33.3%)" in report
     assert "Revision success       1/2 (50.0%)" in report
     assert "Fallback rate          1/3 (33.3%)" in report
@@ -48,7 +48,7 @@ def test_rates_count_applications_not_individual_revisions():
 
 
 def test_empty_report_has_no_invented_rates():
-    report = WorkflowMetrics(received=0).summary("demo")
+    report = WorkflowMetrics(received=0).summary("batch")
     assert "%" not in report
     assert "N/A" in report
 
@@ -61,7 +61,7 @@ def test_interrupted_run_reports_progress_and_preserves_error(tmp_path, monkeypa
     monkeypatch.setattr(provider, "sanitize", fail)
     examples = Path(__file__).resolve().parents[1] / "examples"
     with pytest.raises(RuntimeError, match="model failed"):
-        preview_demo(examples, tmp_path, models=provider)
+        compose_samples(examples, tmp_path, provider)
     output = capsys.readouterr().out
     assert "8 received, 1 eligible, 1 skipped" in output
     assert "0 completed, 1 failed, 6 unprocessed" in output

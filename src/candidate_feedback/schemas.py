@@ -166,7 +166,7 @@ class EmailEvaluation(_Schema):
 
 
 class DraftReceipt(_Schema):
-    """Confirmation from the draft provider. Offline drafts can omit the Gmail link."""
+    """Confirmation from the draft provider. Local test drafts can omit the Gmail link."""
 
     draft_id: str = Field(min_length=1, max_length=256)
     view_url: HttpUrl | None = None

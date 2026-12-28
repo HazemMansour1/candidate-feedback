@@ -14,7 +14,7 @@ class RunContext:
     draft: EmailDraft | None = None
     evaluation: EmailEvaluation | None = None
     rejected_drafts: list[EmailDraft] = field(default_factory=list)
-    flagged_notes: list[str] | None = None  # Only collected for detailed demo traces.
+    flagged_notes: list[str] | None = None  # Only collected for detailed traces on fictional rows.
 
 
 class FeedbackState(TypedDict):

@@ -1,4 +1,4 @@
-"""Aggregate one demo run without retaining candidate content."""
+"""Aggregate one workflow run without retaining candidate content."""
 
 from dataclasses import dataclass
 

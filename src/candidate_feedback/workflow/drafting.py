@@ -1,4 +1,4 @@
-"""Shared interview follow-up layout for live and offline drafts."""
+"""Shared interview follow-up layout for live and test drafts."""
 
 from pathlib import Path
 

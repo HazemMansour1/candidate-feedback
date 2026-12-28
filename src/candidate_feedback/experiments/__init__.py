@@ -1,1 +1,1 @@
-"""Local demos and benchmarks with fictional data."""
+"""Model experiments and benchmarks with fictional data."""

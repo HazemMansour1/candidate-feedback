@@ -36,7 +36,7 @@ def generate(
     temperature: float = 0.0,
 ) -> Response:
     """Request JSON matching the schema and validate it before returning."""
-    # Keep the SDK optional for the offline demo.
+    # Gemini-only installations do not need the Ollama SDK.
     try:
         from ollama import Client, ResponseError
     except ImportError:

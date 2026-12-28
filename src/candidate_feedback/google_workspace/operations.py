@@ -10,8 +10,16 @@ HEADERS = [
     "Decision",
     "Interview Notes",
     "Feedback Status",
-    "Draft ID",
+    "Draft Link",
 ]
+
+
+DRAFT_LABEL = "Open draft"
+
+
+def valid_headers(rows: list) -> bool:
+    """Older private copies still use Draft ID. Either value in H blocks duplicates."""
+    return rows == [HEADERS] or rows == [[*HEADERS[:-1], "Draft ID"]]
 
 
 async def _read_values(sheets, spreadsheet_id: str, range_name: str) -> list:
@@ -28,7 +36,7 @@ async def read_application(sheets, spreadsheet_id: str, row: int) -> Application
     if row < 2:
         raise ValueError("Expected a data row")
 
-    if await _read_values(sheets, spreadsheet_id, "A1:H1") != [HEADERS]:
+    if not valid_headers(await _read_values(sheets, spreadsheet_id, "A1:H1")):
         raise ValueError("Unexpected tracker columns")
     rows = await _read_values(sheets, spreadsheet_id, f"A{row}:H{row}")
     if len(rows) != 1 or len(rows[0]) not in (7, 8):
@@ -76,11 +84,11 @@ async def find_application(
 
 
 async def check_existing_draft(sheets, application: Application) -> str | None:
-    """Look up the registered Draft ID using only the tracker and Application ID."""
+    """Check for a link or legacy ID on this application, regardless of the email address."""
     _, current = await find_application(sheets, application.tracker_id, application.application_id)
     if current.existing_draft_ref:
         return current.existing_draft_ref
-    # A missing ID alone cannot authorize creating a draft from stale data.
+    # An empty cell alone cannot authorize creating a draft from stale data.
     if current != application:
         raise RuntimeError("Application changed before draft creation")
     return None
@@ -108,7 +116,7 @@ async def create_draft(sheets, gmail, application: Application, draft: EmailDraf
 
 async def verify_draft(
     gmail, application: Application, draft: EmailDraft, receipt: DraftReceipt
-) -> None:
+) -> DraftReceipt:
     result = await gmail.call_tool(
         "get_draft", {"draftId": receipt.draft_id, "messageFormat": "PLAIN_TEXT"}
     )
@@ -123,28 +131,83 @@ async def verify_draft(
         or saved.get("plaintextBody", "").replace("\r\n", "\n").strip() != draft.email_body
     ):
         raise RuntimeError("Gmail draft verification failed")
+    verified = DraftReceipt(
+        draft_id=receipt.draft_id, view_url=saved.get("viewUrl") or receipt.view_url
+    )
+    if verified.view_url is None:
+        raise RuntimeError("Gmail did not provide a draft link. Check Gmail before retrying.")
+    return verified
+
+
+async def _draft_cell(sheets, spreadsheet_id: str, row: int) -> tuple[int, dict]:
+    """Resolve the Applications tab by name and read one cell's displayed text and link."""
+    result = await sheets.call_tool(
+        "get_spreadsheet",
+        {
+            "spreadsheetId": spreadsheet_id,
+            "ranges": [f"Applications!H{row}"],
+            "fields": [
+                "sheets.properties.sheetId",
+                "sheets.properties.title",
+                "sheets.data.rowData.values.formattedValue",
+                "sheets.data.rowData.values.hyperlink",
+            ],
+        },
+    )
+    if result.isError or not result.structuredContent:
+        raise RuntimeError("Cannot read the draft link column")
+    (tab,) = result.structuredContent["content"]["sheets"]
+    if tab["properties"]["title"] != "Applications":
+        raise RuntimeError("Unexpected tracker tab")
+    return tab["properties"]["sheetId"], tab["data"][0]["rowData"][0]["values"][0]
+
+
+def _write_cells(tab_id: int, row: int, column: int, *values: dict) -> dict:
+    """Update only cell contents, preserving the tracker's styling and validation."""
+    return {
+        "updateCells": {
+            "start": {"sheetId": tab_id, "rowIndex": row - 1, "columnIndex": column - 1},
+            "rows": [{"values": list(values)}],
+            "fields": "userEnteredValue,textFormatRuns",
+        }
+    }
+
+
+def _draft_link(receipt: DraftReceipt) -> dict:
+    if receipt.view_url is None:
+        raise ValueError("A Gmail draft link is required")
+    return {
+        "userEnteredValue": {"stringValue": DRAFT_LABEL},
+        "textFormatRuns": [{"startIndex": 0, "format": {"link": {"uri": str(receipt.view_url)}}}],
+    }
 
 
 async def mark_created(
     sheets, row: int, application: Application, receipt: DraftReceipt
 ) -> Application:
-    """Recheck the application before writing only the two tracking cells."""
+    """Save the status and clickable link together, then verify the actual destination."""
     require_eligible(application)
-    if await read_application(sheets, application.tracker_id, row) != application:
+    link = _draft_link(receipt)
+    tracker = application.tracker_id
+    tab_id, header = await _draft_cell(sheets, tracker, 1)
+    if await read_application(sheets, tracker, row) != application:
         raise RuntimeError("Application changed before tracker update")
+    status = {"userEnteredValue": {"stringValue": "Draft created"}}
+    requests = [_write_cells(tab_id, row, 7, status, link)]
+    if header["formattedValue"] == "Draft ID":
+        requests.append(
+            _write_cells(tab_id, 1, 8, {"userEnteredValue": {"stringValue": HEADERS[-1]}})
+        )
     response = await sheets.call_tool(
-        "update_values",
-        {
-            "spreadsheetId": application.tracker_id,
-            "range": f"Applications!G{row}:H{row}",
-            "values": [["Draft created", receipt.draft_id]],
-        },
+        "update_spreadsheet", {"spreadsheetId": tracker, "requests": requests}
     )
     if response.isError:
         raise RuntimeError("Unable to update tracker")
-    saved = await read_application(sheets, application.tracker_id, row)
-    if saved != application.model_copy(
-        update={"feedback_status": "Draft created", "existing_draft_ref": receipt.draft_id}
-    ):
+    saved = await read_application(sheets, tracker, row)
+    _, cell = await _draft_cell(sheets, tracker, row)
+    expected = application.model_copy(
+        update={"feedback_status": "Draft created", "existing_draft_ref": DRAFT_LABEL}
+    )
+    if saved != expected or cell.get("hyperlink") != str(receipt.view_url):
         raise RuntimeError("Tracker verification failed")
     return saved

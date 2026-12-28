@@ -1,4 +1,4 @@
-"""Local workflow timing and optional, selected fictional demo content."""
+"""Local workflow timing and optional, selected fictional content."""
 
 import json
 import os
@@ -64,11 +64,7 @@ class WorkflowTrace(BaseCallbackHandler):
     ):
         if parent_run_id is None:
             self.root_id = run_id
-            name = (
-                "candidate-feedback-demo"
-                if self.trace_content and not self.live
-                else "candidate-feedback"
-            )
+            name = "candidate-feedback"
             self.spans[run_id] = (name, self.client.start_observation(name=name))
         elif (
             parent_run_id == self.root_id
@@ -151,7 +147,7 @@ class WorkflowTrace(BaseCallbackHandler):
             span.update(output={"draft_saved": bool(data.get("receipt"))})
         elif name == "update_tracker":
             span.update(output={"tracker_updated": True, "feedback_status": "Draft created"})
-        elif name == "candidate-feedback" and self.live and ctx.draft:
+        elif name == "candidate-feedback" and ctx.draft:
             span.update(
                 input=self._redact({**notes, "position": ctx.application.position}),
                 output=self._redact(
@@ -163,8 +159,6 @@ class WorkflowTrace(BaseCallbackHandler):
                     }
                 ),
             )
-        elif name == "candidate-feedback-demo" and data.get("receipt"):
-            span.update(input=self._redact(notes), output=self._redact(ctx.draft.email_content()))
 
     def _score(self, span, scores):
         for name, value in scores.items():
@@ -247,7 +241,7 @@ class WorkflowTrace(BaseCallbackHandler):
 
 @contextmanager
 def trace_generation(name, model, parameters, messages):
-    """Record one model call, with optional redacted demo content and no credentials."""
+    """Record one model call, with optional redacted fictional content and no credentials."""
     callbacks = ensure_config().get("callbacks")
     for observer in getattr(callbacks, "handlers", ()):
         if isinstance(observer, WorkflowTrace) and callbacks.parent_run_id in observer.spans:

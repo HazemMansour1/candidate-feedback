@@ -1,10 +1,10 @@
-"""A temporary copy of the application tracker for offline runs."""
+"""A snapshot of application data for LangGraph."""
 
 from candidate_feedback.schemas import Application, Decision, DecisionChange, DraftReceipt
 
 
 class InMemoryTracker:
-    """Keep edits local to this instance. Start a new instance to reset the demo."""
+    """Keep edits local to this instance."""
 
     def __init__(self, applications: dict[str, Application]):
         self._rows: dict[str, Application] = {}

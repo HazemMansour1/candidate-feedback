@@ -64,7 +64,7 @@ async def discover() -> None:
 
 async def verify_workspace(spreadsheet_id: str, *, pair=False) -> None:
     """Only inspect draft capabilities and the header row during setup."""
-    from candidate_feedback.google_workspace.operations import HEADERS, _read_values
+    from candidate_feedback.google_workspace.operations import _read_values, valid_headers
     from candidate_feedback.google_workspace.pairing import TEMPLATE_ID, pair_tracker
 
     if spreadsheet_id == TEMPLATE_ID:
@@ -82,7 +82,7 @@ async def verify_workspace(spreadsheet_id: str, *, pair=False) -> None:
         ) from None
     if not {"create_draft", "get_draft"}.issubset(tools):
         raise RuntimeError("Gmail draft tools unavailable. Check Google permissions.")
-    if headers != [HEADERS]:
+    if not valid_headers(headers):
         raise ValueError("Check Applications!A1:H1 against integrations/google_sheets/README.md.")
     marker = pairing[0][0] if pairing and pairing[0] else ""
     if pair and marker == "CF1:inactive":

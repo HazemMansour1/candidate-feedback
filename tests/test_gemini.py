@@ -133,7 +133,7 @@ def test_per_step_routing(tmp_path, monkeypatch, choices):
 
     monkeypatch.setattr(httpx, "post", post)
     monkeypatch.setattr(ollama, "generate", local)
-    safe = provider.sanitize("Clear report. Personal remark.", application_id="A098")
+    safe = provider.sanitize("Clear report. Personal remark.")
     inputs = dict(first_name="Alex", position="Analyst", **safe.email_input())
     draft = provider.generate_email(**inputs)
     verdict = provider.evaluate_email(**inputs, draft=draft)
@@ -178,11 +178,11 @@ def test_local_override_and_invalid_configuration(monkeypatch):
 
 
 @pytest.mark.parametrize("flag,expected", [("--models", "gemini"), ("--ollama", "qwen")])
-def test_demo_cloud_selection_requires_models_flag(flag, expected, monkeypatch, tmp_path):
+def test_batch_cloud_selection_requires_models_flag(flag, expected, monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("FEEDBACK_EVALUATE_PROVIDER", "gemini")
-    monkeypatch.setattr(sys, "argv", ["candidate-feedback", "demo", flag])
-    preview = Mock()
-    monkeypatch.setattr("candidate_feedback.cli.preview_demo", preview)
+    monkeypatch.setattr(sys, "argv", ["candidate-feedback", "batch", flag])
+    batch = Mock(return_value=0)
+    monkeypatch.setattr("candidate_feedback.cli.run_batch", batch)
     assert main() == 0
-    assert preview.call_args.kwargs["models"].settings.evaluate_provider == expected
+    assert batch.call_args.args[1].evaluate_provider == expected

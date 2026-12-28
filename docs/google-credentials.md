@@ -1,7 +1,7 @@
 # Google credentials for Candidate Feedback
 
 You need one **Desktop OAuth JSON file** to connect the wizard to Google Sheets
-and Gmail. Use a test account and fictional candidates. The offline demo skips this guide.
+and Gmail. Use a test account and fictional candidates.
 
 **Already at “Path to the downloaded JSON”?** Leave the terminal open.
 Complete steps 1–4 in your browser, then return to that prompt.

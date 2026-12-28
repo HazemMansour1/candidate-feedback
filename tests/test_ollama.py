@@ -10,7 +10,7 @@ import pytest
 from langgraph.checkpoint.sqlite import SqliteSaver
 
 from candidate_feedback.cli import main
-from candidate_feedback.experiments.demo import load_applications
+from candidate_feedback.experiments.samples import load_applications
 from candidate_feedback.local.drafts import LocalDraftStore
 from candidate_feedback.local.tracker import InMemoryTracker
 from candidate_feedback.observability.tracing import WorkflowTrace
@@ -454,17 +454,13 @@ def test_failed_generation_closes_without_exporting_error(settings, client, tmp_
     assert "private message" not in repr(observer.client.mock_calls)
 
 
-@pytest.mark.parametrize(
-    ("command", "directory"),
-    [(["compose-samples"], "ollama-drafts"), (["demo", "--ollama"], "graph-drafts")],
-)
 def test_graph_keeps_flagged_text_out_of_writing_request(
-    settings, omar_responses, monkeypatch, capsys, command, directory
+    settings, omar_responses, monkeypatch, capsys
 ):
     Path("examples").mkdir()
     shutil.copy(EXAMPLES / "applications.json", "examples")
-    monkeypatch.setattr("candidate_feedback.experiments.demo.REJECT_IDS", {"A08"})
-    monkeypatch.setattr(sys, "argv", ["candidate-feedback", *command])
+    monkeypatch.setattr("candidate_feedback.experiments.samples.REJECT_IDS", {"A08"})
+    monkeypatch.setattr(sys, "argv", ["candidate-feedback", "compose-samples"])
 
     assert main() == 0
     extraction, writing, review = omar_responses.chat.call_args_list
@@ -484,19 +480,19 @@ def test_graph_keeps_flagged_text_out_of_writing_request(
     output = capsys.readouterr().out
     assert "local-A08.eml" in output and "Too quiet" not in output and "Omar" not in output
     assert "1 eligible, 7 skipped" in output
-    assert (Path(directory) / "local-A08.eml").is_file()
+    assert (Path("ollama-drafts") / "local-A08.eml").is_file()
     assert not Path("drafts").exists()
 
 
 @pytest.mark.parametrize("approve_revision", [True, False])
-def test_demo_reviews_revisions_before_writing_the_file(
+def test_model_reviews_revisions_before_writing_the_file(
     settings, client, monkeypatch, capsys, approve_revision
 ):
     """Run the CLI through the real graph and file store with scripted Ollama replies."""
     Path("examples").mkdir()
     shutil.copy(EXAMPLES / "applications.json", "examples")
-    monkeypatch.setattr("candidate_feedback.experiments.demo.REJECT_IDS", {"A08"})
-    monkeypatch.setattr(sys, "argv", ["candidate-feedback", "demo", "--ollama"])
+    monkeypatch.setattr("candidate_feedback.experiments.samples.REJECT_IDS", {"A08"})
+    monkeypatch.setattr(sys, "argv", ["candidate-feedback", "compose-samples"])
 
     reject = {"approved": False, "revision_instructions": ["Remove unsupported praise."]}
     approve = {"approved": True, "revision_instructions": []}
@@ -532,7 +528,7 @@ def test_demo_reviews_revisions_before_writing_the_file(
     assert "First-pass approval    0/1 (0.0%)" in output
     success = "1/1 (100.0%)" if approve_revision else "0/1 (0.0%)"
     assert f"Revision success       {success}" in output
-    path = Path("graph-drafts/local-A08.eml")
+    path = Path("ollama-drafts/local-A08.eml")
     assert list(path.parent.glob("*.eml")) == [path]
     message = BytesParser(policy=policy.default).parsebytes(path.read_bytes())
     assert message["X-Unsent"] == "1"
@@ -553,7 +549,7 @@ def test_ollama_graph_checkpoints_safe_feedback_and_receipt(settings, omar_respo
             provider=ModelProvider(settings),
             drafts=LocalDraftStore(Path("drafts")),
         )
-        state = graph.run(change.model_dump(), thread_id="demo:A08")
+        state = graph.run(change.model_dump(), thread_id="test:A08")
         assert state["receipt"]["draft_id"] == "local-A08"
         assert tracker.get_application("A08").existing_draft_ref == "local-A08"
         assert tracker.get_application("A08").feedback_status == "Draft created"
@@ -571,7 +567,7 @@ def test_ollama_graph_checkpoints_safe_feedback_and_receipt(settings, omar_respo
         ):
             assert private not in checkpoints
         repeat = tracker.set_decision("A08", "Rejected")
-        skipped = graph.run(repeat.model_dump(), thread_id="demo:A08")
+        skipped = graph.run(repeat.model_dump(), thread_id="test:A08")
         assert skipped["outcome"] == "skip" and not skipped.get("receipt")
         assert omar_responses.chat.call_count == 3
 
@@ -596,7 +592,7 @@ def test_reversal_during_extraction_skips_writing(settings, client, tmp_path):
     graph = FeedbackGraph(
         tracker=tracker, provider=ModelProvider(settings), drafts=LocalDraftStore(tmp_path)
     )
-    state = graph.run(change.model_dump(), thread_id="demo:A03")
+    state = graph.run(change.model_dump(), thread_id="test:A03")
     assert state["outcome"] == "skip"
     assert "feedback" not in state and "receipt" not in state
     assert client.chat.call_count == 1

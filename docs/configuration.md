@@ -1,6 +1,6 @@
 # Local configuration
 
-The offline demo and trigger checks work without a settings file.
+The environment and trigger checks work without a settings file.
 Run them from the project root. To override a default in PowerShell, start
 with a private copy of the example if one does not already exist.
 
@@ -16,7 +16,7 @@ without contacting the configured services.
 
 | Variable | Default | Used for |
 | --- | --- | --- |
-| `FEEDBACK_RUNTIME_DIR` | `runs` | Parent directory for local demo drafts and the temporary SQLite check |
+| `FEEDBACK_RUNTIME_DIR` | `runs` | Parent directory for experiment results and the temporary SQLite check |
 | `FEEDBACK_OLLAMA_HOST` | `http://127.0.0.1:11434` | Local Ollama endpoint on the same machine |
 | `FEEDBACK_OLLAMA_MODEL` | `qwen3:4b` | Ollama model for checks and the four feedback steps |
 | `FEEDBACK_SPREADSHEET_ID` | Empty | Private spreadsheet selected in setup. The tracker tab must be named `Applications` |
@@ -59,11 +59,9 @@ status results. Its local model remains `qwen3:8b`. Each provider uses the
 same four restricted tools. A failure stops processing without switching to
 another provider. The neutral template makes no model request.
 
-- `uv run --no-sync candidate-feedback demo` uses offline replay.
-- `uv run --no-sync candidate-feedback demo --models` follows the settings.
 - `uv run --no-sync candidate-feedback batch --models --case B041` tests one
-  fictional application. Both commands with `--models` save files locally.
-- `--ollama` on `demo` or `batch` forces all four feedback steps to stay local.
+  fictional application and saves the result locally. Use `--ollama` instead
+  of `--models` to force all four feedback steps to stay local.
 - `google-run`, the webhook, previews, sample commands and benchmarks follow
   the configured providers. The `--model` preview and review option selects
   the local model only. The temperature and thinking studies stay local.
@@ -119,13 +117,9 @@ structured response with Pydantic. It reads no application data. The first
 request may take longer while Ollama loads the model. If it times out,
 use `ollama ps` to inspect the running models.
 
-Run `uv run --no-sync candidate-feedback demo --ollama` to try the
-[local workflow](workflow.png)
-on the fictional tracker. Open the unsent drafts in `runs/graph-drafts/`.
-
-To run the [fictional notes test](prompt-study.md#sample-commands),
-use `uv run --no-sync candidate-feedback sanitize-samples`. It creates no drafts.
-The ordinary `check` and `demo` commands still run without Ollama.
+Use `uv run --no-sync candidate-feedback batch --ollama --case B041` to try
+one fictional application. The terminal prints the results folder under `runs/`.
+See [sample commands](prompt-study.md#sample-commands) for other prompt tests.
 
 Do not commit real candidate records, model prompts containing private data,
 tokens, OAuth downloads or local drafts. The example settings contain no

@@ -18,7 +18,17 @@ from candidate_feedback.schemas import DraftReceipt, EmailDraft
 
 ROW = ["T01", "Sam", "sam@example.com", "Analyst", "Rejected", "", "Not started"]
 DRAFT = EmailDraft(email_subject="Update", email_body="Hi Sam,\n\nThank you.")
-RECEIPT = DraftReceipt(draft_id="r-test")
+URL = "https://mail.google.com/mail/u/0/#drafts?compose=example"
+RECEIPT = DraftReceipt(draft_id="r-test", view_url=URL)
+
+
+def draft_cell(label="Draft Link", url=None):
+    cell = {"formattedValue": label, "hyperlink": url}
+    tab = {
+        "properties": {"sheetId": 42, "title": "Applications"},
+        "data": [{"rowData": [{"values": [cell]}]}],
+    }
+    return {"content": {"sheets": [tab]}}
 
 
 def session(*responses):
@@ -34,11 +44,12 @@ def application():
     return asyncio.run(read_application(tracker(ROW), "test-sheet", 2))
 
 
-def test_read_and_save():
+@pytest.mark.parametrize("header", ["Draft Link", "Draft ID"])
+def test_read_and_save(header):
     a = application()
     assert a.existing_draft_ref is None
     gmail = session(
-        {"id": "r-test"},
+        {"id": "r-test", "viewUrl": URL},
         {
             "id": "r-test",
             "toRecipients": [a.email],
@@ -49,18 +60,33 @@ def test_read_and_save():
     receipt = asyncio.run(create_draft(lookup(ROW), gmail, a, DRAFT))
     assert receipt == RECEIPT
     assert gmail.call_tool.await_count == 1
-    asyncio.run(verify_draft(gmail, a, DRAFT, receipt))
+    receipt = asyncio.run(verify_draft(gmail, a, DRAFT, receipt))
     assert [c.args[0] for c in gmail.call_tool.await_args_list] == ["create_draft", "get_draft"]
     sheets = session(
-        {"values": [HEADERS]},
+        draft_cell(header),
+        {"values": [[*HEADERS[:-1], header]]},
         {"values": [ROW]},
         {},
         {"values": [HEADERS]},
-        {"values": [ROW[:6] + ["Draft created", "r-test"]]},
+        {"values": [ROW[:6] + ["Draft created", "Open draft"]]},
+        draft_cell("Open draft", URL),
     )
-    saved = asyncio.run(mark_created(sheets, 2, a, RECEIPT))
-    assert sheets.call_tool.await_args_list[2].args[1]["range"] == "Applications!G2:H2"
-    assert saved.existing_draft_ref == "r-test"
+    saved = asyncio.run(mark_created(sheets, 2, a, receipt))
+    method, args = sheets.call_tool.await_args_list[3].args
+    assert method == "update_spreadsheet"
+    changes = args["requests"]
+    update = changes[0]["updateCells"]
+    assert update["start"] == {"sheetId": 42, "rowIndex": 1, "columnIndex": 6}
+    status, link = update["rows"][0]["values"]
+    assert status["userEnteredValue"]["stringValue"] == "Draft created"
+    assert link["userEnteredValue"]["stringValue"] == "Open draft"
+    assert link["textFormatRuns"][0]["format"]["link"]["uri"] == URL
+    assert "r-test" not in repr(args)
+    assert len(changes) == (2 if header == "Draft ID" else 1)
+    if header == "Draft ID":
+        assert changes[1]["updateCells"]["start"]["rowIndex"] == 0
+        assert "Draft Link" in str(changes[1])
+    assert saved.existing_draft_ref == "Open draft"
     with pytest.raises(ValueError):
         asyncio.run(create_draft(sheets, gmail, saved, DRAFT))
     assert gmail.call_tool.await_count == 2
@@ -92,10 +118,11 @@ def test_same_email_and_role_different_application():
     )
 
 
-def test_registered_id_blocks_stale_request():
+@pytest.mark.parametrize("reference", ["r-existing", "Open draft", URL])
+def test_registered_draft_blocks_stale_request(reference):
     gmail = session()
     with pytest.raises(ValueError, match="already registered"):
-        asyncio.run(create_draft(lookup([*ROW, "r-existing"]), gmail, application(), DRAFT))
+        asyncio.run(create_draft(lookup([*ROW, reference]), gmail, application(), DRAFT))
     gmail.call_tool.assert_not_awaited()
 
 
@@ -116,10 +143,10 @@ def test_changed_before_creation(row):
 
 
 def test_changed_application():
-    sheets = tracker(["T02", *ROW[1:]])
+    sheets = session(draft_cell(), {"values": [HEADERS]}, {"values": [["T02", *ROW[1:]]]})
     with pytest.raises(RuntimeError, match="changed"):
         asyncio.run(mark_created(sheets, 2, application(), RECEIPT))
-    assert sheets.call_tool.await_count == 2
+    assert sheets.call_tool.await_count == 3
 
 
 def test_wrong_recipient():
@@ -133,3 +160,41 @@ def test_wrong_recipient():
     )
     with pytest.raises(RuntimeError, match="verification"):
         asyncio.run(verify_draft(gmail, application(), DRAFT, RECEIPT))
+
+
+def test_link_from_verified_gmail_response():
+    saved = {
+        "id": "r-test",
+        "toRecipients": [ROW[2]],
+        "subject": DRAFT.email_subject,
+        "plaintextBody": DRAFT.email_body,
+        "viewUrl": URL,
+    }
+    created = DraftReceipt(draft_id="r-test")
+    assert asyncio.run(verify_draft(session(saved), application(), DRAFT, created)) == RECEIPT
+    for invalid in (None, "https://other.example.com/drafts", "http://mail.google.com/mail/"):
+        with pytest.raises((ValueError, RuntimeError)):
+            asyncio.run(
+                verify_draft(session(saved | {"viewUrl": invalid}), application(), DRAFT, created)
+            )
+
+
+def test_missing_link_never_writes_id():
+    sheets = session()
+    with pytest.raises(ValueError, match="link"):
+        asyncio.run(mark_created(sheets, 2, application(), DraftReceipt(draft_id="r-test")))
+    sheets.call_tool.assert_not_awaited()
+
+
+def test_wrong_link_target_fails_verification():
+    sheets = session(
+        draft_cell(),
+        {"values": [HEADERS]},
+        {"values": [ROW]},
+        {},
+        {"values": [HEADERS]},
+        {"values": [ROW[:6] + ["Draft created", "Open draft"]]},
+        draft_cell("Open draft", URL + "wrong"),
+    )
+    with pytest.raises(RuntimeError, match="verification"):
+        asyncio.run(mark_created(sheets, 2, application(), RECEIPT))

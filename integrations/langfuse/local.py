@@ -1,4 +1,4 @@
-"""Start or stop the optional Langfuse demo with per-user credentials."""
+"""Start or stop the optional Langfuse dashboard with per-user credentials."""
 
 import argparse
 import os

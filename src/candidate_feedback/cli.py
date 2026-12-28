@@ -12,9 +12,9 @@ from pydantic import ValidationError
 
 from candidate_feedback.experiments.batch import run_batch
 from candidate_feedback.experiments.benchmark import benchmark, review_emails
-from candidate_feedback.experiments.demo import (
+from candidate_feedback.experiments.samples import (
+    compose_samples,
     evaluate_samples,
-    preview_demo,
     preview_emails,
     sanitize_samples,
 )
@@ -28,7 +28,7 @@ from candidate_feedback.workflow.graph import FeedbackGraph
 def check_environment(settings: Settings) -> None:
     """Reload a checkpoint from a new connection. Never open a live workflow database."""
     event = DecisionChange(
-        application_id="demo-setup",
+        application_id="environment-check",
         previous_decision="Interviewing",
         decision="Rejected",
         feedback_status="Not started",
@@ -66,14 +66,6 @@ def _parse_args() -> argparse.Namespace:
     check.add_argument(
         "--gemini", action="store_true", help="Verify the Gemini key with a model-list request"
     )
-    demo = commands.add_parser("demo", help="Run the LangGraph workflow on fictional applications")
-    demo.add_argument(
-        "--diagram", action="store_true", help="Render docs/workflow.png via Mermaid.ink"
-    )
-    demo.add_argument("--langfuse", action="store_true", help="Trace workflow steps locally")
-    demo.add_argument(
-        "--trace-content", action="store_true", help="Store fictional notes and drafts in Langfuse"
-    )
     commands.add_parser(
         "sanitize-samples", help="Test the selected sanitizer on fictional interview notes"
     )
@@ -82,10 +74,9 @@ def _parse_args() -> argparse.Namespace:
     )
     review.add_argument("--suite", choices=["benchmark", "replay", "holdout"], default="benchmark")
     batch = commands.add_parser("batch", help="Check 200 fictional decision changes")
-    for command in (demo, batch):
-        inference = command.add_mutually_exclusive_group()
-        inference.add_argument("--ollama", action="store_true", help="Force local Ollama only")
-        inference.add_argument("--models", action="store_true", help="Use providers from .env")
+    inference = batch.add_mutually_exclusive_group()
+    inference.add_argument("--ollama", action="store_true", help="Force local Ollama only")
+    inference.add_argument("--models", action="store_true", help="Use providers from .env")
     batch.add_argument("--case", action="append", help="Run one fictional ID, repeat for more")
     batch.add_argument("--langfuse", action="store_true", help="Trace live workflow metrics")
     commands.add_parser("evaluate-samples", help="Review fixed fictional drafts")
@@ -107,8 +98,6 @@ def _parse_args() -> argparse.Namespace:
         parser.error("--pair requires --tracker")
     if args.command == "batch" and args.langfuse and not (args.ollama or args.models):
         parser.error("batch --langfuse requires --ollama or --models")
-    if args.command == "demo" and args.trace_content and not args.langfuse:
-        parser.error("--trace-content requires --langfuse")
     return args
 
 
@@ -148,28 +137,15 @@ def _google(args: argparse.Namespace) -> int:
 
 def _examples(args: argparse.Namespace, settings: Settings) -> int:
     examples = Path("examples")
-    if args.command in {"demo", "batch"}:
-        if args.ollama:
-            settings = settings.local_only()
-        live = args.ollama or args.models
+    if args.command == "batch":
         with local_tracing(args.langfuse) as client:
-            if args.command == "batch":
-                return run_batch(
-                    examples / "candidates_200.json",
-                    settings,
-                    live=live,
-                    case_ids=args.case,
-                    langfuse=client,
-                )
-            preview_demo(
-                examples,
-                settings.runtime_dir / ("graph-drafts" if live else "drafts"),
-                models=ModelProvider(settings) if live else None,
-                diagram=args.diagram,
+            return run_batch(
+                examples / "candidates_200.json",
+                settings.local_only() if args.ollama else settings,
+                live=args.ollama or args.models,
+                case_ids=args.case,
                 langfuse=client,
-                trace_content=args.trace_content,
             )
-        return 0
 
     provider = ModelProvider(settings)
     if args.command == "benchmark":
@@ -183,10 +159,10 @@ def _examples(args: argparse.Namespace, settings: Settings) -> int:
     elif args.command in {"evaluate-samples", "revise-samples"}:
         evaluate_samples(examples, provider, revise=args.command == "revise-samples")
     elif args.command == "compose-samples":
-        preview_demo(
+        compose_samples(
             examples,
             settings.runtime_dir / ("reframed-drafts" if args.reframe else "ollama-drafts"),
-            models=provider,
+            provider,
             reframe=args.reframe,
         )
     return 0
@@ -225,7 +201,7 @@ def main() -> int:
                 print(f"OK  Ollama {provider.model} returned a validated JSON response")
         elif args.command == "preview":
             event = DecisionChange.model_validate_json(args.event.read_bytes())
-            result = FeedbackGraph().run(event.model_dump(), thread_id="offline-preview")
+            result = FeedbackGraph().run(event.model_dump(), thread_id="event-preview")
             print(f"{result['outcome'].upper()}  {result['reason']}")
         else:
             settings = Settings(ollama_model=args.model) if hasattr(args, "model") else Settings()

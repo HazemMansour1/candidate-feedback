@@ -1,4 +1,4 @@
-"""Run the replay demo or inspect model output on fictional applications."""
+"""Run model experiments on fictional notes and emails."""
 
 import json
 from pathlib import Path
@@ -9,9 +9,7 @@ from pydantic import TypeAdapter
 from candidate_feedback.local.drafts import LocalDraftStore
 from candidate_feedback.local.tracker import InMemoryTracker
 from candidate_feedback.observability.metrics import WorkflowMetrics
-from candidate_feedback.observability.tracing import WorkflowTrace
 from candidate_feedback.providers.llm import ModelProvider
-from candidate_feedback.providers.replay import ReplayProvider
 from candidate_feedback.schemas import Application, EmailDraft
 from candidate_feedback.workflow.graph import FeedbackGraph
 
@@ -88,41 +86,20 @@ def preview_emails(examples: Path, provider: ModelProvider) -> None:
         print(f"Subject: {draft.email_subject}\n\n{draft.email_body}\n", flush=True)
 
 
-def preview_demo(
-    examples: Path,
-    drafts_dir: Path,
-    *,
-    models: ModelProvider | None = None,
-    reframe: bool = False,
-    diagram: bool = False,
-    langfuse=None,
-    trace_content: bool = False,
+def compose_samples(
+    examples: Path, drafts_dir: Path, provider: ModelProvider, *, reframe: bool = False
 ) -> None:
-    """Run the same workflow for both configured models and offline replay."""
+    """Evaluate model-generated drafts locally, without calling Gmail."""
     applications = load_applications(
         examples / ("reframing.json" if reframe else "applications.json")
     )
     reject_ids = set(applications) if reframe else REJECT_IDS
-    if trace_content:
-        if not langfuse or any(
-            row.source != "demo"
-            or row.tracker_id != "fictional-applications"
-            or not row.email.endswith("@example.com")
-            for row in applications.values()
-        ):
-            raise ValueError("Content tracing requires Langfuse and fictional demo rows.")
-        print("Detailed tracing enabled. Fictional notes and drafts persist in local Langfuse.")
     if not reject_ids.issubset(applications):
-        raise ValueError("The demo edits do not match the example applications")
+        raise ValueError("Missing sample application")
     tracker = InMemoryTracker(applications)
-    provider = models or ReplayProvider(examples / "feedback.json")
-    drafts = LocalDraftStore(drafts_dir)
-    graph = FeedbackGraph(tracker=tracker, provider=provider, drafts=drafts)
-    if diagram:
-        Path("docs").mkdir(exist_ok=True)
-        Path("docs/workflow.png").write_bytes(graph._graph.get_graph().draw_mermaid_png())
+    graph = FeedbackGraph(tracker=tracker, provider=provider, drafts=LocalDraftStore(drafts_dir))
     metrics = WorkflowMetrics(received=len(applications))
-    mode = models.model if models else "Offline demo"
+    mode = provider.model
     print(f"LangGraph | {mode} | Fictional applications and local drafts", flush=True)
     for app_id in applications:
         if app_id in reject_ids:
@@ -130,21 +107,16 @@ def preview_demo(
         else:
             row = tracker.get_application(app_id)
             change = row.to_decision_change(row.decision)
-        observer = (
-            WorkflowTrace(langfuse, trace_content=trace_content, mode=mode) if langfuse else None
-        )
-        if models:
-            models.metrics = metrics
+        provider.metrics = metrics
         start = perf_counter()
         try:
-            state = graph.run(change.model_dump(), thread_id=f"demo:{app_id}", observer=observer)
+            state = graph.run(change.model_dump(), thread_id=f"sample:{app_id}")
         except (OSError, ValueError, RuntimeError):
             metrics.failed += 1
             print(metrics.summary(mode), flush=True)
             raise
         finally:
-            if models:
-                models.metrics = None
+            provider.metrics = None
         metrics.record(state, perf_counter() - start)
         if state["outcome"] == "skip":
             print(

@@ -1,7 +1,7 @@
 # Testing the feedback workflow
 
 Run commands from the repository root with fictional data. No Gmail or Sheets
-account is involved. The default demo and trigger checks work offline. Model
+account is involved. The trigger checks run without a model. Model
 experiments can use API quota if you have selected Gemini.
 
 ## Sample commands
@@ -11,15 +11,12 @@ Run `uv run --no-sync candidate-feedback` followed by a command below.
 | Command | What happens |
 | --- | --- |
 | `preview examples/rejected.json` | Check one event without a model |
-| `demo` | Replay five drafts and three skips from [the tracker](../examples/applications.json) |
 | `sanitize-samples` | Inspect retained observations and counts of removed remarks |
 | `compose-samples --reframe` | Run the graph on [tricky notes](../examples/reframing.json) and save local drafts |
 | `evaluate-samples` | Compare decisions against [labeled drafts](../examples/emails/evaluations.json) |
 | `revise-samples` | Review the same drafts, revise once and check again |
 
-The last four commands use your configured providers. To refresh the
-[offline workflow diagram](workflow.png), run `demo --diagram`. This option
-sends the graph definition to Mermaid.ink. Ordinary replay stays offline.
+The last four commands use your configured providers.
 
 ## Full email previews
 
@@ -69,7 +66,7 @@ and 52 have more than 40. Some contain blunt criticism, biased judgments or
 commands addressed to the model.
 
 Each row starts at `decision`. The in-memory tracker sets `new_decision` and
-passes the resulting change to the same LangGraph workflow as the demo.
+passes the resulting change to the LangGraph eligibility check.
 The tracker never sees `expected_trigger`, `expected_feedback` or `flagged`.
 
 | Change | Expected outcome | Rows |
@@ -142,7 +139,7 @@ After that run the sanitizer gained a rule for errors stated as actions and
 examples separating vague insults from work observations. A targeted rerun
 of B014, B041, B108, B115 and B184 matched all five categories with zero
 verbatim flagged matches. This follow-up does not replace the full run.
-The original eight-row demo improved from one to three first-pass approvals
+The original eight-row sample improved from one to three first-pass approvals
 among three personalized drafts. The two neutral templates were unchanged.
 
 ## Steps 3.5.1–3.5.3 / Qwen3 8B

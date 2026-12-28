@@ -72,8 +72,8 @@ def build_agent_tools(context: DraftContext, sheets, gmail) -> list[BaseTool]:
         try:
             if await current_application() != app:
                 raise ValueError("Application changed")
-            context.receipt = await google.create_draft(sheets, gmail, app, context.draft)
-            await google.verify_draft(gmail, app, context.draft, context.receipt)
+            created = await google.create_draft(sheets, gmail, app, context.draft)
+            context.receipt = await google.verify_draft(gmail, app, context.draft, created)
             context.status = "verified"
         except Exception:
             # Gmail may have saved the draft even if the response was lost.

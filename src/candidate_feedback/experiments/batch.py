@@ -20,7 +20,7 @@ from candidate_feedback.workflow.state import FeedbackState
 
 
 class Case(Application):
-    source: str = "demo"
+    source: str = "batch"
     tracker_id: str = "fictional-batch"
     new_decision: Decision
     expected_trigger: bool

@@ -2,7 +2,7 @@
 
 Mark an application **Rejected** in Google Sheets. The agent drafts a personalized response, checks it against job-related interview feedback, and saves it in **Gmail Drafts** for a recruiter to review. It has no send tool.
 
-[Architecture](#architecture) · [Try it offline](#try-it-offline) · [Connect Google](#connect-google) · [Tests and traces](#tests-and-traces) · [Code guide](#code-guide)
+[Architecture](#architecture) · [How to run](#how-to-run) · [Tests and traces](#tests-and-traces) · [Code guide](#code-guide)
 
 ![Lobna’s QA Engineer draft keeps feedback about software principles and access control and leaves out the comment about her clothing.](docs/images/feedback-example.svg)
 
@@ -52,7 +52,7 @@ flowchart TD
     end
     workflow -.->|Optional traces| traces["Langfuse"]
     agent -->|If still eligible and no draft exists| gmail["Gmail MCP · Create and verify draft"]
-    gmail --> update["Google Sheets MCP · Record draft ID and status"]
+    gmail --> update["Google Sheets MCP · Save the draft link and status"]
     update --> human["Recruiter reviews the email in Gmail"]
     classDef focus fill:#102d36,stroke:#297b72,color:#fff
     classDef result fill:#dbf5e9,stroke:#258368,color:#11483c
@@ -62,13 +62,13 @@ flowchart TD
 
 | Step | What happens |
 | --- | --- |
-| **Check eligibility** | Continue only for a new rejection with **Not started** in column G and no draft ID in column H. |
+| **Check eligibility** | Continue only for a new rejection with **Not started** in column G and a blank cell in column H. |
 | **Sanitize** | Extract job-related strengths and growth areas. Keep flagged remarks and embedded instructions out of the writer’s input. |
 | **Write** | Generate a subject and body from the role and available feedback. Python adds the greeting and signature. |
 | **Evaluate** | Check the decision, factual accuracy, tone, and safety. Return approval or specific revision instructions. |
 | **Revise** | Fix the flagged issues and evaluate each new version again. A repeated draft or two unsuccessful revisions trigger the [neutral template](src/candidate_feedback/prompts/neutral.txt). The same template covers blank or unusable notes. |
 
-[LangGraph](src/candidate_feedback/workflow/graph.py) controls the review loop. [Pydantic](src/candidate_feedback/schemas.py) validates structured outputs. Choose **Gemini** or **Qwen via Ollama** independently for each model step. [View the offline workflow diagram](docs/workflow.png).
+[LangGraph](src/candidate_feedback/workflow/graph.py) controls the review loop. [Pydantic](src/candidate_feedback/schemas.py) validates structured outputs. Choose **Gemini** or **Qwen via Ollama** independently for each model step.
 
 ### Draft agent
 
@@ -78,11 +78,11 @@ The [draft agent](src/candidate_feedback/google_workspace/agent.py) receives an 
 flowchart TD
     subgraph agent["LangGraph draft agent"]
         check["1. Recheck eligibility"] -->|Eligible| lookup["2. Check for an existing draft"]
-        lookup -->|No draft ID| create["3. Create and verify the draft"]
-        create -->|Verified| update["4. Record status and draft ID"]
+        lookup -->|No existing draft| create["3. Create and verify the draft"]
+        create -->|Verified| update["4. Save the status and draft link"]
     end
     check -.->|Read application status| sheets["Google Sheets MCP"]
-    lookup -.->|Look up draft ID| sheets
+    lookup -.->|Check column H| sheets
     create -.->|Create and read back| gmail["Gmail MCP"]
     update -.->|Write and confirm| sheets
     classDef focus fill:#102d36,stroke:#297b72,color:#fff
@@ -91,32 +91,22 @@ flowchart TD
     class sheets,gmail service
 ```
 
-The agent checks for duplicates by **application ID** in Sheets. It reads the Gmail draft back to verify the recipients, subject, and body before updating the tracker. A changed row or an existing draft stops the workflow. An uncertain write requires human review. The agent never sends email.
+The agent checks for duplicates by **application ID** in Sheets. It reads the Gmail draft back to verify the recipients, subject, and body before saving an **Open draft** link in column H. A changed row or an existing draft stops the workflow. An uncertain write requires human review. The agent never sends email.
 
 ## How to run
 
-### Try it offline
+This guide uses **Gemini** with no local model download. You can also [use Qwen or mix providers](docs/configuration.md#choose-a-provider).
 
-**1. Get the project.** Install [Git](https://git-scm.com/downloads) and [uv](https://docs.astral.sh/uv/getting-started/installation/). Open a terminal and run these commands once.
+### 1. Get the project
+
+Install [Git](https://git-scm.com/downloads) and [uv](https://docs.astral.sh/uv/getting-started/installation/). Open a terminal and run these commands once.
 
 ```sh
 git clone https://github.com/HazemMansour1/candidate-feedback.git
 cd candidate-feedback
 ```
 
-**2. Run the demo.** The first run needs internet access to install dependencies. The demo itself replays saved model responses for fictional interviews. You don’t need a Google account, API key, or local model.
-
-```sh
-uv run --locked candidate-feedback demo
-```
-
-**3. Open the drafts.** Look for **5 completed** and **3 skipped** in the terminal. Open `runs/drafts/` in your file manager and compare `local-A03.eml` (Noah’s personalized feedback) with `local-A04.eml` (Priya’s neutral response). All five drafts have blank recipient fields.
-
-### Connect Google
-
-To create a draft in your own Gmail account, start in the `candidate-feedback` folder from step 1 above. You can skip the offline demo. These steps use **Gemini** with no local model download. [Qwen and hybrid options](docs/configuration.md#choose-a-provider) are also available.
-
-#### 1. Get ready
+### 2. Prepare your Google account
 
 - Install [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/). Check that `cloudflared --version` prints a version in your terminal.
 - Follow **steps 1–4** of the [Google credentials guide with screenshots](docs/google-credentials.md). Save the **Desktop OAuth JSON** outside the repository.
@@ -125,7 +115,7 @@ To create a draft in your own Gmail account, start in the `candidate-feedback` f
 
 > Use fictional candidates. Gemini receives the interview notes and uses API quota. Keep your tracker, credentials, and `.env` private.
 
-#### 2. Run the setup wizard
+### 3. Run the setup wizard
 
 ```sh
 uv run --locked candidate-feedback setup
@@ -143,7 +133,7 @@ After **Saved .env**, install the Google packages using the wizard’s command f
 uv sync --locked --extra cloud
 ```
 
-#### 3. Start the app
+### 4. Start the app
 
 ```sh
 uv run --no-sync candidate-feedback start
@@ -151,22 +141,22 @@ uv run --no-sync candidate-feedback start
 
 Wait for **Ready for rejection events** and leave the terminal open. In Sheets, select **Candidate Feedback → Check Connection**. You should see **Connected. The edit trigger is active.**
 
-#### 4. Test one rejection
+### 5. Test one rejection
 
 1. On the **Applications** tab, find a row with **Not started** in column G, a blank column H, and a decision other than **Rejected**.
 2. Change only that row’s **Decision** in column E to **Rejected**.
-3. Open **Gmail → Drafts** to review the email. Confirm that column G now says **Draft created** and column H contains the draft ID. Nothing is sent.
+3. Wait for **Draft created** in column G. Click **Open draft** in column H to review the email in Gmail using the same Google account. Nothing is sent.
 
-**Stop and restart.** Press **Ctrl+C** to stop. Next time, run only the [start command](#3-start-the-app) from the project folder. Keep one instance running per tracker. Edits made while offline won’t replay.
+**Stop and restart.** Press **Ctrl+C** to stop. Next time, run only the [start command](#4-start-the-app) from the project folder. Keep one instance running per tracker. Edits made while offline won’t replay.
 
-If the app stops mid-run, check Gmail and Sheets before retrying. A draft can exist even if the ID is missing. [Sign-in help](docs/google-credentials.md#if-youre-stuck) · [Pairing and connection help](integrations/google_sheets/README.md)
+If the app stops mid-run, check Gmail and Sheets before retrying. A draft can exist even if the link is missing. [Sign-in help](docs/google-credentials.md#if-youre-stuck) · [Pairing and connection help](integrations/google_sheets/README.md)
 
 ## Tests and traces
 
 <details>
-<summary>Run the offline checks</summary>
+<summary>Run the automated checks</summary>
 
-Run these in the project folder after the demo or Google setup.
+Run these in the project folder after setup. The tests use fictional data and leave Google Sheets and Gmail untouched.
 
 ```sh
 uv run --no-sync candidate-feedback batch

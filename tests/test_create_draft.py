@@ -5,10 +5,9 @@ from pathlib import Path
 import pytest
 from langgraph.checkpoint.sqlite import SqliteSaver
 
-from candidate_feedback.experiments.demo import load_applications
+from candidate_feedback.experiments.samples import load_applications
 from candidate_feedback.local.drafts import LocalDraftStore
 from candidate_feedback.local.tracker import InMemoryTracker
-from candidate_feedback.providers.replay import ReplayProvider
 from candidate_feedback.workflow.drafting import fallback_email
 from candidate_feedback.workflow.graph import FeedbackGraph
 from candidate_feedback.workflow.nodes import (
@@ -22,12 +21,11 @@ from candidate_feedback.workflow.state import FeedbackState, RunContext
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
 
-def test_generation_and_saving_are_separate(tmp_path):
+def test_generation_and_saving_are_separate(tmp_path, provider):
     tracker = InMemoryTracker(load_applications(EXAMPLES / "applications.json"))
     change = tracker.set_decision("A02", "Rejected")
     state: FeedbackState = {"change": change.model_dump(), "outcome": "eligible"}
     context = RunContext()
-    provider = ReplayProvider(EXAMPLES / "feedback.json")
     state.update(sanitize_feedback(state, tracker, provider, context))
     update = generate_email(state, tracker, provider, context)
     assert update == {"reason": "Email generated"}
@@ -55,17 +53,17 @@ def test_save_requires_a_draft_from_this_run(tmp_path):
     assert not list(tmp_path.iterdir())
 
 
-def test_only_the_receipt_returns_to_the_graph(tmp_path):
+def test_only_the_receipt_returns_to_the_graph(tmp_path, provider):
     tracker = InMemoryTracker(load_applications(EXAMPLES / "applications.json"))
     with SqliteSaver.from_conn_string(str(tmp_path / "state.sqlite")) as saver:
         graph = FeedbackGraph(
             saver,
             tracker=tracker,
-            provider=ReplayProvider(EXAMPLES / "feedback.json"),
+            provider=provider,
             drafts=LocalDraftStore(tmp_path / "drafts"),
         )
         change = tracker.set_decision("A08", "Rejected")
-        result = graph.run(change.model_dump(), thread_id="demo:A08")
+        result = graph.run(change.model_dump(), thread_id="test:A08")
         assert result["receipt"] == {"draft_id": "local-A08", "view_url": None}
         row = tracker.get_application("A08")
         assert row.feedback_status == "Draft created"
@@ -85,13 +83,13 @@ def test_only_the_receipt_returns_to_the_graph(tmp_path):
             ):
                 assert private not in repr(checkpoint)
         # Redelivery of the original event must also see the updated tracker.
-        skipped = graph.run(change.model_dump(), thread_id="demo:A08")
+        skipped = graph.run(change.model_dump(), thread_id="test:A08")
         assert skipped["outcome"] == "skip"
         assert not skipped.get("receipt")
         assert list(path.parent.iterdir()) == [path]
 
 
-def test_reversal_during_composition_prevents_saving(tmp_path, monkeypatch):
+def test_reversal_during_composition_prevents_saving(tmp_path, monkeypatch, provider):
     tracker = InMemoryTracker(load_applications(EXAMPLES / "applications.json"))
     change = tracker.set_decision("A02", "Rejected")
 
@@ -99,7 +97,6 @@ def test_reversal_during_composition_prevents_saving(tmp_path, monkeypatch):
         tracker.set_decision("A02", "Interviewing")
         return generate(**kwargs)
 
-    provider = ReplayProvider(EXAMPLES / "feedback.json")
     generate = provider.generate_email
     monkeypatch.setattr(provider, "generate_email", reverse_decision)
     graph = FeedbackGraph(
@@ -107,14 +104,14 @@ def test_reversal_during_composition_prevents_saving(tmp_path, monkeypatch):
         provider=provider,
         drafts=LocalDraftStore(tmp_path),
     )
-    result = graph.run(change.model_dump(), thread_id="demo:A02")
+    result = graph.run(change.model_dump(), thread_id="test:A02")
     assert result["outcome"] == "skip"
     assert "receipt" not in result
     assert tracker.get_application("A02").feedback_status == "Not started"
     assert not list(tmp_path.iterdir())
 
 
-def test_notes_changed_during_save_leave_new_record_untouched(tmp_path, monkeypatch):
+def test_notes_changed_during_save_leave_new_record_untouched(tmp_path, monkeypatch, provider):
     tracker = InMemoryTracker(load_applications(EXAMPLES / "applications.json"))
     change = tracker.set_decision("A02", "Rejected")
     drafts = LocalDraftStore(tmp_path)
@@ -127,11 +124,9 @@ def test_notes_changed_during_save_leave_new_record_untouched(tmp_path, monkeypa
         return receipt
 
     monkeypatch.setattr(drafts, "save", save_during_edit)
-    graph = FeedbackGraph(
-        tracker=tracker, provider=ReplayProvider(EXAMPLES / "feedback.json"), drafts=drafts
-    )
+    graph = FeedbackGraph(tracker=tracker, provider=provider, drafts=drafts)
     with pytest.raises(RuntimeError, match="application changed"):
-        graph.run(change.model_dump(), thread_id="demo:A02")
+        graph.run(change.model_dump(), thread_id="test:A02")
     assert (tmp_path / "local-A02.eml").is_file()
     current = tracker.get_application("A02")
     assert current.interview_notes == "Revised notes"
@@ -139,30 +134,22 @@ def test_notes_changed_during_save_leave_new_record_untouched(tmp_path, monkeypa
     assert current.existing_draft_ref is None
 
 
-def test_failed_save_does_not_mark_the_application(tmp_path):
+def test_failed_save_does_not_mark_the_application(tmp_path, provider):
     tracker = InMemoryTracker(load_applications(EXAMPLES / "applications.json"))
     change = tracker.set_decision("A03", "Rejected")
     before = tracker.get_application("A03")
     (tmp_path / "local-A03.eml").write_bytes(b"manual edits")
     graph = FeedbackGraph(
         tracker=tracker,
-        provider=ReplayProvider(EXAMPLES / "feedback.json"),
+        provider=provider,
         drafts=LocalDraftStore(tmp_path),
     )
     with pytest.raises(ValueError, match="Draft content differs"):
-        graph.run(change.model_dump(), thread_id="demo:A03")
+        graph.run(change.model_dump(), thread_id="test:A03")
     assert tracker.get_application("A03") == before
 
 
-def test_replay_cannot_inject_unsaved_content():
-    provider = ReplayProvider(EXAMPLES / "feedback.json")
-    with pytest.raises(ValueError, match="No prepared email"):
-        provider.generate_email(
-            first_name="Sam",
-            position="Analyst",
-            strengths=["See https://example.com"],
-            growth_areas=[],
-        )
+def test_neutral_email_includes_name_and_role():
     neutral = fallback_email("Sam", "Analyst")
     assert "Hello Sam," in neutral.email_body
     assert "Analyst" in neutral.email_body

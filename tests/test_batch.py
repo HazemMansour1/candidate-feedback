@@ -57,8 +57,10 @@ def test_content_check_identifies_misclassified_personal_remark():
 
 
 def test_batch_isolates_a_failure_and_keeps_later_results(tmp_path, monkeypatch):
-    def sanitize(self, *, application_id, interview_notes):
-        if application_id == "B001":
+    first_notes = load_cases(DATA)[0].interview_notes
+
+    def sanitize(self, *, interview_notes):
+        if interview_notes == first_notes:
             raise RuntimeError("Model offline")
         return SanitizedFeedback(
             safe_strengths=[], safe_growth_areas=[], flagged_notes_removed=[interview_notes]

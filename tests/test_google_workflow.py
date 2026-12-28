@@ -132,7 +132,9 @@ def test_nested_draft_tools(google, monkeypatch, visible):
         "read_application": workflow.find_application.return_value[1],
         "check_existing_draft": None,
         "create_draft": DraftReceipt(draft_id="private-id"),
-        "verify_draft": None,
+        "verify_draft": DraftReceipt(
+            draft_id="private-id", view_url="https://mail.google.com/mail/#drafts?compose=example"
+        ),
         "mark_created": None,
     }.items():
         monkeypatch.setattr(operations, method, AsyncMock(return_value=result))

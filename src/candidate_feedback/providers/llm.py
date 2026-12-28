@@ -80,10 +80,8 @@ class ModelProvider:
             temperature=temperature,
         )
 
-    def sanitize(
-        self, interview_notes: str, *, application_id: str | None = None
-    ) -> SanitizedFeedback:
-        """Only replay uses the application ID. Send only the notes to the selected model."""
+    def sanitize(self, interview_notes: str) -> SanitizedFeedback:
+        """Send only the notes to the selected model."""
         if not interview_notes.strip():
             return SanitizedFeedback(
                 safe_strengths=[], safe_growth_areas=[], flagged_notes_removed=[]

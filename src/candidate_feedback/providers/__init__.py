@@ -1,4 +1,4 @@
-"""Model providers for offline replay and configured inference."""
+"""Model providers for the feedback workflow."""
 
 from typing import Protocol
 
@@ -6,9 +6,9 @@ from candidate_feedback.schemas import EmailDraft, EmailEvaluation, SanitizedFee
 
 
 class FeedbackProvider(Protocol):
-    """Operations shared by offline replay and model inference."""
+    """The feedback operations used by LangGraph."""
 
-    def sanitize(self, *, application_id: str, interview_notes: str) -> SanitizedFeedback: ...
+    def sanitize(self, *, interview_notes: str) -> SanitizedFeedback: ...
 
     def generate_email(
         self, *, first_name: str, position: str, strengths: list[str], growth_areas: list[str]

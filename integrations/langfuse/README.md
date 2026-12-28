@@ -16,36 +16,25 @@ To display your generated password in a private terminal, run
 uv run --no-sync python integrations/langfuse/local.py password
 ```
 
-## Trace the fictional demo
+## Trace Google Sheets and Gmail
 
-Install the optional SDK once. Use a new draft directory to avoid conflicts
-with previous runs. The following commands are for PowerShell.
+Enable Langfuse in the setup wizard and run the install command it prints.
+With Docker running, start the workflow and [test one rejection](../../README.md#5-test-one-rejection).
+Open **Candidate Feedback** and look for the latest `candidate-feedback` trace.
+Expand `draft_agent` to inspect each tool call. A result of `needs_review`
+means you should check Gmail and Sheets before another attempt.
 
-```powershell
-uv sync --extra integrations --extra observability
-$env:FEEDBACK_RUNTIME_DIR = "runs/trace-$([guid]::NewGuid())"
-uv run --no-sync candidate-feedback demo --langfuse
-```
-
-Open **Candidate Feedback** and look for `candidate-feedback` traces.
-Allow a few seconds for ingestion. Each of the eight rows has its own timeline.
-Three stop at `check_application`. Five reach `update_tracker`. Look at the
-root metadata for the outcome and revision count of saved drafts.
-The neutral template means there was no usable feedback. The neutral fallback
-means a revision repeated a rejected draft or both revisions failed review.
-
-Add `--ollama` for a live model run in another fresh directory. Both modes
-record node timing and routing without exporting graph state, names, IDs,
-notes, email text or exception messages. Use fictional data only. Without
-`--langfuse`, the demo needs neither the SDK nor the dashboard.
+To test a single fictional case without accessing Gmail or Sheets, run
+`uv run --no-sync candidate-feedback batch --models --case B041 --langfuse`.
+This uses your configured models and may consume API quota.
 
 ## Compare performance
 
-With `--langfuse`, each eligible application gets scores on its root trace.
+With tracing enabled, each eligible application gets scores on its root trace.
 Open [Scores](http://localhost:3000/project/candidate-feedback/scores) to
 inspect individual values or [Score Analytics](http://localhost:3000/project/candidate-feedback/scores/analytics)
 to compare them. Select the run's time window to avoid mixing runs. Score
-metadata includes the model name or `Offline demo`. Content tracing is optional.
+metadata includes the model name. Content tracing is optional.
 
 | Score | What to measure |
 | --- | --- |
@@ -61,17 +50,11 @@ of the email. Older traces are unchanged.
 
 ## Inspect fictional notes and drafts
 
-For the supplied examples only, opt in to storing content in the local project.
-With Ollama running and Qwen3 8B installed, run
-
-```powershell
-$env:FEEDBACK_RUNTIME_DIR = "runs/content-$([guid]::NewGuid())"
-$env:FEEDBACK_OLLAMA_MODEL = "qwen3:8b"
-uv run --no-sync candidate-feedback demo --ollama --langfuse --trace-content
-```
-
-Open a `candidate-feedback-demo` trace. The root pairs the original notes
-with the final saved email. Skipped rows show the decision and skip reason only.
+For fictional Google Sheets rows ending in `@example.com`, set
+`FEEDBACK_LIVE_TRACE_CONTENT=true` in your private `.env` and restart the app.
+The trace pairs the original notes with the final email. Names, IDs and email
+addresses are masked, but free text can still identify someone. Keep content
+tracing off for real applications. Detailed traces persist in Docker volumes.
 
 | Step | What to inspect |
 | --- | --- |
@@ -81,29 +64,11 @@ with the final saved email. Skipped rows show the decision and skip reason only.
 | `evaluate_email` | Reviewed email, decision and requested edits |
 | `revise_email` | Previous draft, instructions and revised email |
 | `neutral_fallback` | Revision count, reason and replacement email |
-| `save_draft` | Final email and save confirmation |
-| `update_tracker` | Previous status, save confirmation and new tracker status |
+| `draft_agent` | Eligibility check, duplicate check, draft verification and tracker update |
 
-Expand a node to see each actual Ollama request as an `ollama.chat` generation.
-Standard traces show model settings, elapsed time and reported token counts.
-Detailed traces also show redacted system and user messages and the response
-before Python validates it. The parent node shows the processed result.
-Offline replay, template-only steps and local checks make no model requests.
-Run the demo again to see new fields. Existing traces stay unchanged.
-
-Detailed traces persist in Docker volumes. The demo checks the source,
-tracker and example email domain, and masks the candidate's first name,
-application ID and email addresses. These checks cannot anonymize arbitrary
-free text. Never put real candidate data in the example files.
-
-## Live Google workflow
-
-The wizard enables timing and scores when you choose local tracing.
-An uncertain delivery (`needs_review`) records `workflow_completed = 0`.
-Expand `draft_agent` to inspect the individual tool calls. For fictional
-rows ending in `@example.com` only, you can opt into notes and email content
-by setting `FEEDBACK_LIVE_TRACE_CONTENT=true` and restarting. Free text may
-contain personal details even after masking. Keep this disabled for real data.
+Expand a generation to inspect model settings, timing and reported token counts.
+With content tracing enabled, you can also compare the model response with the
+validated result in its parent node.
 
 ## Stop Langfuse
 
@@ -116,8 +81,8 @@ uv run --no-sync python integrations/langfuse/local.py stop
 ## Local configuration
 
 - The [official Compose guide](https://langfuse.com/self-hosting/deployment/docker-compose)
-  covers sizing. This demo uses web, worker, PostgreSQL, ClickHouse, Redis and
-  MinIO. It omits the AI gateway because the app calls Ollama directly.
+  covers sizing. The stack uses web, worker, PostgreSQL, ClickHouse, Redis and
+  MinIO. It omits the AI gateway because the app calls model providers directly.
 - Only the dashboard and API port is published, on `127.0.0.1:3000`.
   Signups and Langfuse telemetry are disabled. Use a trusted personal machine.
 - Keep `%LOCALAPPDATA%\candidate-feedback\langfuse.env` private

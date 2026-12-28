@@ -31,7 +31,9 @@ def run(monkeypatch):
         "read_application": app,
         "check_existing_draft": None,
         "create_draft": DraftReceipt(draft_id="private"),
-        "verify_draft": None,
+        "verify_draft": DraftReceipt(
+            draft_id="private", view_url="https://mail.google.com/mail/#drafts?compose=example"
+        ),
         "mark_created": None,
     }.items():
         monkeypatch.setattr(google, name, AsyncMock(return_value=result))
@@ -74,7 +76,10 @@ def test_verified_before_update_and_no_duplicates(run):
     asyncio.run(twice(create))
     assert ctx.status == "verified"
     google.create_draft.assert_awaited_once_with("sheets", "gmail", ctx.application, ctx.draft)
-    google.verify_draft.assert_awaited_once_with("gmail", ctx.application, ctx.draft, ctx.receipt)
+    google.verify_draft.assert_awaited_once_with(
+        "gmail", ctx.application, ctx.draft, google.create_draft.return_value
+    )
+    assert ctx.receipt == google.verify_draft.return_value
     asyncio.run(twice(mark))
     google.mark_created.assert_awaited_once_with("sheets", 2, ctx.application, ctx.receipt)
     assert asyncio.run(create.ainvoke({})) == "completed"

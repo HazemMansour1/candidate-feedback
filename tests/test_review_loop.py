@@ -5,10 +5,9 @@ import pytest
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END
 
-from candidate_feedback.experiments.demo import load_applications
+from candidate_feedback.experiments.samples import load_applications
 from candidate_feedback.local.drafts import LocalDraftStore
 from candidate_feedback.local.tracker import InMemoryTracker
-from candidate_feedback.providers.replay import ReplayProvider
 from candidate_feedback.schemas import EmailEvaluation
 from candidate_feedback.workflow.drafting import fallback_email
 from candidate_feedback.workflow.graph import FeedbackGraph
@@ -18,10 +17,10 @@ REJECT = EmailEvaluation(approved=False, revision_instructions=["Private reviewe
 APPROVE = EmailEvaluation(approved=True, revision_instructions=[])
 
 
-def test_compiled_graph_shows_distinct_review_routes(tmp_path):
+def test_compiled_graph_shows_distinct_review_routes(tmp_path, provider):
     graph = FeedbackGraph(
         tracker=InMemoryTracker({}),
-        provider=ReplayProvider(EXAMPLES / "feedback.json"),
+        provider=provider,
         drafts=LocalDraftStore(tmp_path),
     )
     edges = graph._graph.get_graph().edges
@@ -40,10 +39,9 @@ def test_compiled_graph_shows_distinct_review_routes(tmp_path):
 
 
 @pytest.mark.parametrize("reviews", [[REJECT, APPROVE], [REJECT, REJECT, APPROVE], [REJECT] * 3])
-def test_save_approved_revision_or_neutral_fallback(tmp_path, reviews):
+def test_save_approved_revision_or_neutral_fallback(tmp_path, reviews, provider):
     tracker = InMemoryTracker(load_applications(EXAMPLES / "applications.json"))
     change = tracker.set_decision("A02", "Rejected")
-    provider = Mock(wraps=ReplayProvider(EXAMPLES / "feedback.json"))
     provider.evaluate_email.side_effect = reviews
     drafts = Mock(wraps=LocalDraftStore(tmp_path))
 
@@ -55,7 +53,7 @@ def test_save_approved_revision_or_neutral_fallback(tmp_path, reviews):
     provider.revise_email.side_effect = revise
     with SqliteSaver.from_conn_string(":memory:") as saver:
         graph = FeedbackGraph(saver, tracker=tracker, provider=provider, drafts=drafts)
-        result = graph.run(change.model_dump(), thread_id="demo:A02")
+        result = graph.run(change.model_dump(), thread_id="test:A02")
         checkpoints = repr(list(saver.list(None)))
         assert "Private reviewer comment" not in checkpoints
         assert "Hi Mina," not in checkpoints
@@ -78,17 +76,16 @@ def test_save_approved_revision_or_neutral_fallback(tmp_path, reviews):
         drafts.save.assert_called_once_with("A02", neutral)
 
 
-def test_replayed_trigger_after_fallback_does_not_repeat_work(tmp_path):
+def test_replayed_trigger_after_fallback_does_not_repeat_work(tmp_path, provider):
     tracker = InMemoryTracker(load_applications(EXAMPLES / "applications.json"))
     event = tracker.set_decision("A02", "Rejected").model_dump()
-    provider = Mock(wraps=ReplayProvider(EXAMPLES / "feedback.json"))
     provider.evaluate_email.return_value = REJECT
     drafts = Mock(wraps=LocalDraftStore(tmp_path))
     with SqliteSaver.from_conn_string(":memory:") as saver:
         graph = FeedbackGraph(saver, tracker=tracker, provider=provider, drafts=drafts)
-        first = graph.run(event, thread_id="demo:A02")
+        first = graph.run(event, thread_id="test:A02")
         assert first["used_fallback"] and first["revisions"] == 1
-        repeat = graph.run(event, thread_id="demo:A02")
+        repeat = graph.run(event, thread_id="test:A02")
         assert repeat["outcome"] == "skip"
         assert not repeat["receipt"] and not repeat["feedback"]
         assert not repeat["used_fallback"] and repeat["revisions"] == 0
@@ -99,10 +96,9 @@ def test_replayed_trigger_after_fallback_does_not_repeat_work(tmp_path):
     drafts.save.assert_called_once()
 
 
-def test_decision_reversal_on_final_review_blocks_fallback(tmp_path):
+def test_decision_reversal_on_final_review_blocks_fallback(tmp_path, provider):
     tracker = InMemoryTracker(load_applications(EXAMPLES / "applications.json"))
     change = tracker.set_decision("A02", "Rejected")
-    provider = Mock(wraps=ReplayProvider(EXAMPLES / "feedback.json"))
 
     def reject(**kwargs):
         if provider.evaluate_email.call_count == 3:
@@ -114,30 +110,28 @@ def test_decision_reversal_on_final_review_blocks_fallback(tmp_path):
         update={"email_body": draft.email_body + " revised"}
     )
     graph = FeedbackGraph(tracker=tracker, provider=provider, drafts=LocalDraftStore(tmp_path))
-    result = graph.run(change.model_dump(), thread_id="demo:A02")
+    result = graph.run(change.model_dump(), thread_id="test:A02")
     assert result["outcome"] == "skip" and "receipt" not in result
     assert tracker.get_application("A02").feedback_status == "Not started"
     assert not list(tmp_path.iterdir())
 
 
 @pytest.mark.parametrize("operation", ["evaluate_email", "revise_email"])
-def test_model_failure_leaves_tracker_untouched(tmp_path, operation):
+def test_model_failure_leaves_tracker_untouched(tmp_path, operation, provider):
     tracker = InMemoryTracker(load_applications(EXAMPLES / "applications.json"))
     change = tracker.set_decision("A02", "Rejected")
-    provider = Mock(wraps=ReplayProvider(EXAMPLES / "feedback.json"))
     provider.evaluate_email.return_value = REJECT
     getattr(provider, operation).side_effect = RuntimeError("Model unavailable")
     graph = FeedbackGraph(tracker=tracker, provider=provider, drafts=LocalDraftStore(tmp_path))
     with pytest.raises(RuntimeError, match="Model unavailable"):
-        graph.run(change.model_dump(), thread_id="demo:A02")
+        graph.run(change.model_dump(), thread_id="test:A02")
     assert tracker.get_application("A02").feedback_status == "Not started"
     assert not list(tmp_path.iterdir())
 
 
-def test_changed_application_stops_revision(tmp_path):
+def test_changed_application_stops_revision(tmp_path, provider):
     tracker = InMemoryTracker(load_applications(EXAMPLES / "applications.json"))
     change = tracker.set_decision("A02", "Rejected")
-    provider = Mock(wraps=ReplayProvider(EXAMPLES / "feedback.json"))
 
     def review(**kwargs):
         tracker.set_decision("A02", "Interviewing")
@@ -145,16 +139,15 @@ def test_changed_application_stops_revision(tmp_path):
 
     provider.evaluate_email.side_effect = review
     graph = FeedbackGraph(tracker=tracker, provider=provider, drafts=LocalDraftStore(tmp_path))
-    result = graph.run(change.model_dump(), thread_id="demo:A02")
+    result = graph.run(change.model_dump(), thread_id="test:A02")
     assert result["outcome"] == "skip"
     provider.revise_email.assert_not_called()
     assert not list(tmp_path.iterdir())
 
 
-def test_return_to_original_draft_skips_third_review(tmp_path):
+def test_return_to_original_draft_skips_third_review(tmp_path, provider):
     tracker = InMemoryTracker(load_applications(EXAMPLES / "applications.json"))
     event = tracker.set_decision("A02", "Rejected")
-    provider = Mock(wraps=ReplayProvider(EXAMPLES / "feedback.json"))
     provider.evaluate_email.return_value = REJECT
 
     def cycle(draft, **kwargs):

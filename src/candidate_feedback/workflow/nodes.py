@@ -47,9 +47,7 @@ def sanitize_feedback(
     if not row.interview_notes:
         return {"feedback": {"strengths": [], "growth_areas": []}}
 
-    feedback = provider.sanitize(
-        application_id=row.application_id, interview_notes=row.interview_notes
-    )
+    feedback = provider.sanitize(interview_notes=row.interview_notes)
     if tracker.get_application(change.application_id) != row:
         return {"outcome": "skip", "reason": "Application changed during sanitization"}
     if context.flagged_notes is not None:

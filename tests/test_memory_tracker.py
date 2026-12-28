@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from candidate_feedback.experiments.demo import load_applications
+from candidate_feedback.experiments.samples import load_applications
 from candidate_feedback.local.tracker import InMemoryTracker
 from candidate_feedback.schemas import DraftReceipt
 from candidate_feedback.workflow.nodes import check_application

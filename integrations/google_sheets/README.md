@@ -18,7 +18,7 @@
    The key is shown once and stored in Script Properties and your OS credential store.
 6. Finish setup and install the dependencies printed by the wizard. Install
    [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) on PATH.
-   Run `uv run candidate-feedback start`, then select **Candidate Feedback → Check Connection**.
+   Run `uv run --no-sync candidate-feedback start`, then select **Candidate Feedback → Check Connection**.
 
 Keep J1 (signed tunnel address) and K1 (tracker-specific verification value) intact.
 To replace a lost key, stop the CLI, choose **Disable Automation** with the same
@@ -55,7 +55,12 @@ The first row must match [the tracker headers](../../src/candidate_feedback/goog
 | E | Decision | Recruiter changes this to Rejected |
 | F | Interview Notes | Input to the configured sanitizer. Gemini sends this field to Google |
 | G | Feedback Status | Starts as Not started and becomes Draft created |
-| H | Draft ID | Starts empty and stores the verified Gmail draft ID |
+| H | Draft Link | Starts empty. Click **Open draft** to review the verified message in Gmail. |
+
+Sign in to the mailbox that created the draft. The link does not grant mailbox access.
+Older copies with **Draft ID** in H1 still work. The first new draft renames that
+header to **Draft Link**. Existing IDs and links both prevent duplicate drafts.
+If Gmail returns no usable link, check the mailbox before retrying.
 
 ### Existing manual trackers only
 
@@ -75,7 +80,7 @@ Skip these steps for template copies. Leave K1 blank for manual trackers.
 
 ### Each session
 
-Run `uv run candidate-feedback start`. If tracing is enabled, Docker must be
+Run `uv run --no-sync candidate-feedback start`. If tracing is enabled, Docker must be
 running. The launcher starts the local Langfuse stack if needed and leaves
 it available for review. Stop it with `uv run python integrations/langfuse/local.py stop`.
 
@@ -102,4 +107,4 @@ have checked the draft.
 The [FastAPI receiver](../../src/candidate_feedback/webhook.py) reads the application
 ID and previous and current decisions. The workflow reads the latest row via
 MCP. The agent checks the registered draft by application ID, verifies the Gmail
-draft, then updates G and H. HR reviews every message in Gmail.
+draft, then writes the status and link together and checks the saved destination. HR reviews every message in Gmail.
