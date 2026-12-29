@@ -63,7 +63,9 @@ def test_clean_install(wizard, mode, capsys):
         assert settings.gemini_api_key is None
     else:
         assert settings.gemini_api_key.get_secret_value() == "fictional-secret"
-    assert "fictional-secret" not in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "fictional-secret" not in output
+    assert "uv run --no-sync candidate-feedback start" in output
     assert "Demo" not in [c.value for c in setup.ask.select.call_args.kwargs["choices"]]
 
 

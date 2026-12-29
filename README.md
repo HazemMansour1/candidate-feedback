@@ -54,7 +54,7 @@ flowchart TD
         revise -->|New version| evaluate
         clean -->|No usable feedback| neutral["Use neutral template"]
         evaluate -->|Two revisions unsuccessful| neutral
-        revise -->|Revised draft| neutral
+        revise -->|Repeats a rejected draft| neutral
         evaluate -->|Approved| agent["Restricted draft agent"]
         neutral --> agent
     end

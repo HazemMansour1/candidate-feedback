@@ -189,7 +189,8 @@ def _setup():
     console.print(f"uv sync --locked --extra {extra}" + (" --extra observability" if trace else ""))
     if trace:
         console.print("Start local Langfuse first. See integrations/langfuse/README.md")
-    console.print("Install cloudflared, then run uv run candidate-feedback start")
+    console.print("After installing cloudflared, start the app with")
+    console.print("uv run --no-sync candidate-feedback start")
 
 
 def setup():
