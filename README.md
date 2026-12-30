@@ -223,6 +223,12 @@ uv run --no-sync candidate-feedback start
 
 Wait for **Ready for rejection events** and leave the terminal open. In Sheets, select **Candidate Feedback → Check Connection**. You should see **Connected. The edit trigger is active.**
 
+If you see **Waiting for Cloudflare DNS**, leave the terminal open. The app checks the same address every 10 seconds for up to 15 minutes and shows elapsed time. Restarting requests a new address and starts the wait over. The app updates Sheets only after the public address reaches your local server.
+
+If the wait times out, or you prefer to skip Cloudflare, stop any running instance with **Ctrl+C** and run `uv run --no-sync candidate-feedback start --poll`.
+
+Polling marks the webhook offline in J1 and checks Sheets directly every 15 seconds between runs. Wait for **Ready. Checking Sheets** in the terminal. The Apps Script connection check will show offline and its edit trigger may report errors. Only existing IDs that change from a recognized decision to Rejected between checks are processed. Brief changes between checks can be missed. Run just one instance. Restart normally to restore webhook delivery.
+
 ### 5. Test one rejection
 
 1. On the **Applications** tab, find a row with **Not started** in column G, a blank column H, and a decision other than **Rejected**.

@@ -49,7 +49,12 @@ def check_environment(settings: Settings) -> None:
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
-    commands.add_parser("start", help="Run the Google Sheets webhook and Cloudflare tunnel")
+    launch = commands.add_parser(
+        "start", help="Run the Google Sheets webhook and Cloudflare tunnel"
+    )
+    launch.add_argument(
+        "--poll", action="store_true", help="Watch decisions directly without a tunnel"
+    )
     commands.add_parser("setup", help="Set up models, Google Sheets and Gmail from scratch")
     commands.add_parser("google-tools", help="List Gmail and Sheets MCP tools without calling them")
     live = commands.add_parser("google-run", help="Prepare one unsent Gmail draft from Sheets")
@@ -174,7 +179,7 @@ def main() -> int:
         if args.command == "start":
             from candidate_feedback.start import start
 
-            return start()
+            return start(poll=args.poll)
         if args.command == "setup":
             from candidate_feedback.setup import setup
 

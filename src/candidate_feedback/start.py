@@ -4,6 +4,7 @@ import asyncio
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -24,11 +25,13 @@ from candidate_feedback.settings import STEPS, Settings
 
 ORIGIN = "http://127.0.0.1:8000"
 HOST = r"https://[a-z0-9-]+\.trycloudflare\.com"
+TUNNEL_TIMEOUT = 15 * 60
+ROUTE_INTERVAL = 10
 CELL = "Applications!J1"
 OFFLINE = "Candidate Feedback offline"
 
 
-def _check(settings):
+def _check(settings, *, poll=False):
     if not settings.spreadsheet_id:
         raise ValueError("Run candidate-feedback setup and select Google Sheets first.")
     extra = "cloud" if len(settings.cloud_steps) == len(STEPS) else "integrations"
@@ -41,7 +44,7 @@ def _check(settings):
         tracing = " --extra observability" if settings.live_langfuse else ""
         raise RuntimeError(f"Install dependencies with uv sync --locked --extra {extra}{tracing}")
     exe = shutil.which("cloudflared")
-    if not exe:
+    if not exe and not poll:
         raise RuntimeError("Install cloudflared and add it to PATH.")
     print("Configuration loaded.", flush=True)
     check_models(settings)
@@ -146,8 +149,8 @@ def _server():
 
 
 @contextmanager
-def _tunnel(exe, instance):
-    print("FastAPI ready. Checking the public route through Cloudflare...", flush=True)
+def _quick_tunnel(exe):
+    """Own one cloudflared process until shutdown, cancellation or failure."""
     command = [exe, "tunnel", "--no-autoupdate", "--url", ORIGIN]
     hosts = Queue()
 
@@ -168,26 +171,7 @@ def _tunnel(exe, instance):
     ) as process:
         try:
             Thread(target=drain, args=(process.stdout,), daemon=True).start()
-            deadline = time.monotonic() + 90
-            host = None
-            while time.monotonic() < deadline and process.poll() is None:
-                if not host:
-                    try:
-                        host = hosts.get(timeout=1)
-                    except Empty:
-                        continue
-                try:
-                    r = httpx.get(host + "/health", timeout=5, trust_env=False)
-                    if r.is_success and r.json() == {"instance": instance}:
-                        break
-                except (httpx.HTTPError, ValueError):
-                    pass
-                time.sleep(2)
-            else:
-                raise RuntimeError(
-                    "Cloudflare failed to reach this webhook. Check cloudflared and retry."
-                )
-            yield process, host + "/webhooks/rejection"
+            yield process, hosts
         finally:
             if process.poll() is None:
                 process.terminate()
@@ -197,10 +181,146 @@ def _tunnel(exe, instance):
                     process.kill()
 
 
-def start():
+def _is_dns_error(exc):
+    # HTTPX wraps the resolver error in a transport exception.
+    while exc is not None:
+        if isinstance(exc, socket.gaierror):
+            return True
+        exc = exc.__cause__ or exc.__context__
+    return False
+
+
+def _wait_for_route(process, hosts, instance):
+    """Keep the issued hostname while Cloudflare publishes its DNS record."""
+    host = None
+    deadline = time.monotonic() + 90  # Time to obtain a URL from cloudflared.
+    reason = "cloudflared did not issue a Quick Tunnel URL"
+    while time.monotonic() < deadline:
+        code = process.poll()
+        if code is not None:
+            raise RuntimeError(
+                f"cloudflared exited before the tunnel was ready (code {code}). "
+                "Check your network and cloudflared installation."
+            )
+        if not host:
+            try:
+                host = hosts.get(timeout=1)
+            except Empty:
+                continue
+            started = time.monotonic()
+            deadline = started + TUNNEL_TIMEOUT
+
+        check = time.monotonic()
+        try:
+            response = httpx.get(
+                host + "/health", timeout=min(5, deadline - check), trust_env=False
+            )
+            if response.is_success:
+                if response.json() == {"instance": instance}:
+                    return host
+                reason = "the public route did not match this FastAPI instance"
+            else:
+                reason = f"the public health check returned HTTP {response.status_code}"
+        except httpx.ConnectError as exc:
+            reason = (
+                "Waiting for Cloudflare DNS"
+                if _is_dns_error(exc)
+                else "could not connect to the public tunnel"
+            )
+        except httpx.TimeoutException:
+            reason = "the public health request timed out"
+        except httpx.HTTPError:
+            reason = "the public health request failed"
+        except ValueError:
+            reason = "the public health check returned invalid JSON"
+
+        minutes, seconds = divmod(int(time.monotonic() - started), 60)
+        print(f"[{minutes:02d}:{seconds:02d} elapsed] {reason}. Retrying...", flush=True)
+        next_check = min(check + ROUTE_INTERVAL, deadline)
+        time.sleep(max(0, next_check - time.monotonic()))
+
+    raise RuntimeError(
+        f"Cloudflare startup timed out. Last check: {reason}. "
+        "For direct Sheets monitoring, run uv run --no-sync candidate-feedback start --poll."
+    )
+
+
+@contextmanager
+def _tunnel(exe, instance):
+    print(
+        "FastAPI ready. Checking one Cloudflare address every 10 seconds for up to 15 minutes.",
+        flush=True,
+    )
+    with _quick_tunnel(exe) as (process, hosts):
+        host = _wait_for_route(process, hosts, instance)
+        yield process, host + "/webhooks/rejection"
+
+
+async def _decisions(sheet_id):
+    """Read decisions by stable ID. Refuse to compete with a published webhook."""
+    from candidate_feedback.google_workspace.operations import HEADERS
+
+    try:
+        async with (
+            asyncio.timeout(35),
+            mcp.connect(mcp.SERVERS["Sheets"], mcp.access_token()) as sheets,
+        ):
+            address = await _read_values(sheets, sheet_id, "J1")
+            rows = await _read_values(sheets, sheet_id, "A1:E")
+    except Exception:
+        raise RuntimeError("Cannot read decisions. Check your Google connection.") from None
+    if address and address[0] and address[0][0] not in ("", OFFLINE):
+        raise RuntimeError("Stop the active webhook before polling. Check Applications!J1.")
+    if not rows or rows[0] != HEADERS[:5]:
+        raise RuntimeError("Check the Applications column headers.")
+    decisions = {}
+    for row in rows[1:]:
+        if not row or not (key := str(row[0]).strip()):
+            continue
+        if key in decisions:
+            raise RuntimeError("Duplicate Application ID. Check column A.")
+        decisions[key] = row[4] if len(row) > 4 else ""
+    return decisions
+
+
+async def _poll(sheet_id):
+    from typing import get_args
+
+    from candidate_feedback.google_workspace.workflow import run_live
+    from candidate_feedback.schemas import Decision
+
+    previous = await _decisions(sheet_id)
+    review = set(os.environ.get("FEEDBACK_REVIEW_IDS", "").split())
+    print("Ready. Checking Sheets every 15 seconds for new rejections. Ctrl+C to stop.", flush=True)
+    while True:
+        await asyncio.sleep(15)
+        current = await _decisions(sheet_id)
+        for key, decision in current.items():
+            old = previous.get(key)
+            if (
+                decision != "Rejected"
+                or old == decision
+                or old not in get_args(Decision)
+                or key in review
+            ):
+                continue
+            try:
+                result = await run_live(sheet_id, key, previous_decision=old)
+                if result["outcome"] in {"completed", "skip"}:
+                    print("Feedback workflow:", result["outcome"], flush=True)
+                    continue
+            except Exception:
+                # A draft may exist even if recording the link failed.
+                pass
+            review.add(key)
+            print(f"Check Gmail and Sheets for {key!r} before retrying.", flush=True)
+        previous = current
+
+
+def start(*, poll=False):
     try:
         settings = Settings()
-        exe = _check(settings)
+        exe = _check(settings, poll=True) if poll else _check(settings)
         from candidate_feedback.google_workspace.auth import credential_store
         from candidate_feedback.google_workspace.pairing import SERVICE, key_account, saved_key
 
@@ -218,6 +338,10 @@ def start():
             )
         if settings.live_langfuse:
             _tracing()
+        if poll:
+            asyncio.run(_publish(settings.spreadsheet_id, OFFLINE, token))
+            asyncio.run(_poll(settings.spreadsheet_id))
+            return 0
         with _server() as (worker, instance), _tunnel(exe, instance) as (tunnel, url):
             print("Cloudflare connected. Updating the Apps Script address...", flush=True)
             record = _record(url, token)
@@ -238,5 +362,5 @@ def start():
                         "Could not mark the tunnel offline. Check Applications!J1.", file=sys.stderr
                     )
     except KeyboardInterrupt:
-        print("Stopped the webhook and tunnel.")
+        print("Stopped polling." if poll else "Stopped the webhook and tunnel.")
     return 0
