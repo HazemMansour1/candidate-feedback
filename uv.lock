@@ -84,6 +84,7 @@ wheels = [
 name = "candidate-feedback"
 version = "0.1.0"
 source = { editable = "." }
+default-groups = ["dev", "runtime"]
 dependencies = [
     { name = "httpx" },
     { name = "langchain-core" },
@@ -125,6 +126,9 @@ dev = [
     { name = "pytest" },
     { name = "ruff" },
 ]
+runtime = [
+    { name = "candidate-feedback", extra = ["integrations", "observability"] },
+]
 
 [package.metadata]
 requires-dist = [
@@ -156,6 +160,7 @@ dev = [
     { name = "pytest", specifier = ">=8.3,<10" },
     { name = "ruff", specifier = ">=0.11,<1" },
 ]
+runtime = [{ name = "candidate-feedback", extras = ["integrations", "observability"] }]
 
 [[package]]
 name = "certifi"

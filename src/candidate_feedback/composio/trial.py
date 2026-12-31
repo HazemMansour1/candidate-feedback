@@ -8,8 +8,6 @@ import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from pydantic import EmailStr, TypeAdapter
-
 from candidate_feedback.composio.bridge import APPS, authorize, connections, verify
 from candidate_feedback.composio.workspace import ComposioWorkspace
 from candidate_feedback.google_workspace.auth import credential_store
@@ -31,7 +29,8 @@ PORT = 8010
 
 
 def tracker_id(value):
-    tracker = value.strip().split("/spreadsheets/d/")[-1].split("/")[0].split("?")[0]
+    tracker = re.sub(r"^https://docs\.google\.com/spreadsheets/(?:u/\d+/)?d/", "", value.strip())
+    tracker = re.split(r"[/#?]", tracker, maxsplit=1)[0]
     if not re.fullmatch(r"[a-zA-Z0-9_-]{10,}", tracker) or tracker == TEMPLATE_ID:
         raise ValueError("Enter the URL of a private tracker copy.")
     return tracker
@@ -44,12 +43,15 @@ async def workspace(data, *, setup=False):
     address = data["address"]
     async with session() as client:
         if setup:
-            active = await connections(client, address, display=True)
-            missing = [app for app in APPS if app not in active]
+            print(f"Choose {address} for both Google connections.", flush=True)
+            accounts = await connections(client, address, display=True)
+            missing = [app for app in APPS if app not in accounts]
             if missing:
                 await authorize(client, missing, address)
                 input("Finish Google sign-in, then press Enter to verify. ")
-        accounts = await verify(client, address)
+                accounts = await verify(client, address)
+        else:
+            accounts = await verify(client, address)
         yield ComposioWorkspace(client, accounts, **data)
 
 
@@ -59,27 +61,25 @@ async def check_tracker(ws, *, interactive=False):
         raise ValueError("Check the Applications tab and its headers.")
     if len(headers[0]) < 11 or not headers[0][10]:
         raise ValueError("Use the hiring tracker template and activate automation.")
-    pair_tracker(ws.sheet, headers[0][10], interactive=interactive)
+    marker = headers[0][10]
+    if interactive and marker == "CF1:inactive":
+        print("In your copy, select Candidate Feedback > Activate Automation.")
+        input("Review access, keep the pairing key visible and press Enter here. ")
+        rows = await ws.read(ws.sheet, "K1")
+        marker = rows[0][0] if rows and rows[0] and rows[0][0] else "CF1:inactive"
+    pair_tracker(ws.sheet, marker, interactive=interactive)
     if interactive and headers[0][7] != HEADERS[7]:
         await ws.write("H1", [[HEADERS[7]]])
 
 
-async def setup(address, tracker):
-    address = str(TypeAdapter(EmailStr).validate_python(address)).lower()
-    if CONFIG.exists() and json.loads(CONFIG.read_text())["address"] != address:
-        raise RuntimeError("This test folder is already paired with another account.")
-    if not tracker:
-        print(f"Copy https://docs.google.com/spreadsheets/d/{TEMPLATE_ID}/copy")
-        print("Select Candidate Feedback > Activate Automation in the copy.")
-        tracker = input("Private spreadsheet URL or ID: ")
-    data = {"sheet": tracker_id(tracker), "address": address, "tab": "Applications"}
-    async with workspace(data, setup=True) as ws:
+def tracker_data(address, tracker):
+    return {"sheet": tracker_id(tracker), "address": address, "tab": "Applications"}
+
+
+async def pair(address, tracker):
+    """Verify the selected accounts and tracker before the wizard saves .env."""
+    async with workspace(tracker_data(address, tracker), setup=True) as ws:
         await check_tracker(ws, interactive=True)
-    CONFIG.parent.mkdir(parents=True, exist_ok=True)
-    temp = CONFIG.with_suffix(".tmp")
-    temp.write_text(json.dumps(data))
-    temp.replace(CONFIG)
-    print("Paired. Run uv run --no-sync candidate-feedback composio start")
 
 
 async def publish(data, record, token, *, stop=False):
@@ -123,19 +123,23 @@ async def process(data, key, previous_decision, provider):
 def start(once):
     from candidate_feedback.webhook import create_app
 
-    if not CONFIG.exists():
-        raise RuntimeError("Run composio setup --account YOUR_GOOGLE_EMAIL first.")
-    data = json.loads(CONFIG.read_text())
+    settings = Settings()
+    if settings.composio_account:
+        data = tracker_data(settings.composio_account, settings.spreadsheet_id)
+    elif not settings.spreadsheet_id and CONFIG.exists():
+        # Existing paired trials predate the unified wizard.
+        data = json.loads(CONFIG.read_text())
+    else:
+        raise RuntimeError("Run uv run candidate-feedback setup first.")
     sheet = tracker_id(data["sheet"])
     if data["tab"] != "Applications":
-        raise ValueError("Pair a formatted template copy with composio setup first.")
+        raise ValueError("Pair a formatted template copy with candidate-feedback setup first.")
     token = credential_store().get_password(SERVICE, key_account(sheet))
     if not token:
-        raise RuntimeError("Pair the tracker with composio setup first.")
+        raise RuntimeError("Pair the tracker with candidate-feedback setup first.")
     exe = shutil.which("cloudflared")
     if not exe:
         raise RuntimeError("Install cloudflared and add it to PATH.")
-    settings = Settings()
     check_models(settings)
     if settings.live_langfuse:
         _tracing()
@@ -174,16 +178,13 @@ def start(once):
                 print("Could not mark the tracker offline. Check Applications!J1.")
 
 
-def run(args):
+def run(*, once=False):
     try:
-        if args.action == "setup":
-            asyncio.run(setup(args.account, args.tracker))
-        else:
-            start(args.once)
+        start(once)
     except KeyboardInterrupt:
         print("Stopped.")
     except ImportError:
-        print("Run uv sync --locked --extra integrations --extra observability")
+        print("Check dependencies with uv sync --locked.")
         return 1
     except Exception as exc:
         while isinstance(exc, ExceptionGroup):

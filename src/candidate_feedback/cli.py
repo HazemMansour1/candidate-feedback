@@ -52,7 +52,7 @@ def _parse_args() -> argparse.Namespace:
     trial = commands.add_parser("composio", help="Run the isolated Composio tracker")
     actions = trial.add_subparsers(dest="action", required=True)
     pairing = actions.add_parser("setup", help="Pair a private hiring tracker template copy")
-    pairing.add_argument("--account", required=True)
+    pairing.add_argument("--account")
     pairing.add_argument("--tracker", help="URL or ID of your activated private copy")
     actions.add_parser("start").add_argument(
         "--once", action="store_true", help="Stop after handling the first new rejection"
@@ -63,7 +63,8 @@ def _parse_args() -> argparse.Namespace:
     launch.add_argument(
         "--poll", action="store_true", help="Watch decisions directly without a tunnel"
     )
-    commands.add_parser("setup", help="Set up models, Google Sheets and Gmail from scratch")
+    wizard = commands.add_parser("setup", help="Set up models, Composio and the hiring tracker")
+    wizard.add_argument("--google", action="store_true", help="Use Google Desktop OAuth directly")
     commands.add_parser("google-tools", help="List Gmail and Sheets MCP tools without calling them")
     live = commands.add_parser("google-run", help="Prepare one unsent Gmail draft from Sheets")
     live.add_argument("spreadsheet_id")
@@ -184,18 +185,27 @@ def _examples(args: argparse.Namespace, settings: Settings) -> int:
 def main() -> int:
     args = _parse_args()
     try:
-        if args.command == "composio":
-            from candidate_feedback.composio.trial import run
+        if args.command == "setup" or (args.command == "composio" and args.action == "setup"):
+            from candidate_feedback.setup import setup
 
-            return run(args)
-        if args.command == "start":
+            if args.command == "composio":
+                return setup(account=args.account, tracker=args.tracker)
+            return setup(google=args.google)
+        if args.command in {"start", "composio"}:
+            from candidate_feedback.composio import trial
+
+            if args.command == "composio":
+                return trial.run(once=args.once)
+            settings = Settings()
+            if settings.composio_account or (not settings.spreadsheet_id and trial.CONFIG.exists()):
+                if args.poll:
+                    raise ValueError(
+                        "Composio uses the edit trigger. Run candidate-feedback start."
+                    )
+                return trial.run()
             from candidate_feedback.start import start
 
             return start(poll=args.poll)
-        if args.command == "setup":
-            from candidate_feedback.setup import setup
-
-            return setup()
         if args.command.startswith("google-"):
             return _google(args)
         if args.command == "check":

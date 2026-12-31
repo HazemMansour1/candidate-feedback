@@ -162,7 +162,8 @@ def test_inactive_tracker_cannot_publish(monkeypatch):
     ws.write.assert_not_awaited()
 
 
-def test_composio_signed_webhook_runs_once(monkeypatch, tmp_path):
+@pytest.mark.parametrize("legacy", [False, True])
+def test_composio_signed_webhook_runs_once(monkeypatch, tmp_path, legacy):
     import json
     import time
     from contextlib import contextmanager, nullcontext
@@ -175,7 +176,14 @@ def test_composio_signed_webhook_runs_once(monkeypatch, tmp_path):
 
     cfg = tmp_path / "config.json"
     data = {"address": "owner@example.com", "sheet": "tracker123456", "tab": "Applications"}
-    cfg.write_text(json.dumps(data))
+    if legacy:
+        cfg.write_text(json.dumps(data))
+    else:
+        # The new wizard settings must take precedence over any stale trial file.
+        cfg.write_text("stale")
+        (tmp_path / ".env").write_text(
+            "FEEDBACK_COMPOSIO_ACCOUNT=owner@example.com\nFEEDBACK_SPREADSHEET_ID=tracker123456\n"
+        )
     monkeypatch.setattr(trial, "CONFIG", cfg)
     vault = Mock()
     token = "example-token-" * 3
@@ -183,7 +191,6 @@ def test_composio_signed_webhook_runs_once(monkeypatch, tmp_path):
     monkeypatch.setattr(trial, "credential_store", lambda: vault)
     monkeypatch.setattr(webhook, "credential_store", lambda: vault)
     monkeypatch.setattr(trial.shutil, "which", lambda exe: "cloudflared")
-    monkeypatch.setattr(trial, "Settings", lambda: SimpleNamespace(live_langfuse=False))
     provider = object()
     monkeypatch.setattr(trial, "ModelProvider", lambda settings: provider)
     monkeypatch.setattr(trial, "check_models", lambda settings: None)

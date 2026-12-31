@@ -54,7 +54,9 @@ async def connections(client, email, *, display=False):
 async def verify(client, email):
     selected = await connections(client, email)
     if len(selected) != len(APPS):
-        raise RuntimeError("Google accounts do not match. Run composio setup again.")
+        raise RuntimeError(
+            "Google accounts do not match. Choose the same address for Gmail and Sheets."
+        )
     return selected
 
 

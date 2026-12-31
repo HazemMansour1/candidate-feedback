@@ -2,20 +2,23 @@
 
 import asyncio
 import os
-import re
 import shutil
 import subprocess
 import sys
+import webbrowser
 from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.parse import urlencode
 from uuid import uuid4
 
 import questionary as ask
 from dotenv import set_key
+from pydantic import EmailStr, TypeAdapter, ValidationError
 from rich.console import Console
 from rich.table import Table
 
+from candidate_feedback.composio import trial
 from candidate_feedback.google_workspace import auth, mcp
 from candidate_feedback.providers import gemini
 from candidate_feedback.providers.llm import check_models
@@ -76,18 +79,26 @@ def _verify_google(tracker):
     return True
 
 
+def _stage(folder, changes):
+    staged = Path(folder) / ".env"
+    staged.touch(mode=0o600)
+    for key, value in changes.items():
+        set_key(staged, key, value, quote_mode="auto")
+    return staged
+
+
 def _save(changes):
     # Stage edits privately. Cancellation or a failed check leaves .env untouched.
     with TemporaryDirectory(dir=".", prefix=".env.setup-") as folder:
-        staged = Path(folder) / ".env"
-        staged.touch(mode=0o600)
-        for key, value in changes.items():
-            set_key(staged, key, value, quote_mode="auto")
+        staged = _stage(folder, changes)
         settings = Settings(_env_file=staged)
-        if settings.cloud_steps:
-            gemini.validate_key(settings)
-        if ask.confirm("Check API key or local model availability now?", default=True).unsafe_ask():
-            check_models(settings)
+        if not settings.composio_account:
+            if settings.cloud_steps:
+                gemini.validate_key(settings)
+            if ask.confirm(
+                "Check API key or local model availability now?", default=True
+            ).unsafe_ask():
+                check_models(settings)
         if not ask.confirm("Save these settings to .env?", default=False).unsafe_ask():
             return False
         if ENV.exists():
@@ -98,7 +109,34 @@ def _save(changes):
         return True
 
 
-def _setup():
+def _email(value):
+    try:
+        return str(TypeAdapter(EmailStr).validate_python(value.strip())).lower()
+    except ValidationError:
+        raise ValueError("Enter a valid Google email address.") from None
+
+
+def _connect_composio(account, tracker):
+    console.print("Sign in to Composio in the browser, then connect Gmail and Google Sheets.")
+    while True:
+        try:
+            asyncio.run(trial.pair(account, tracker))
+            return True
+        except (ExceptionGroup, RuntimeError, ValueError, OSError) as exc:
+            # MCP wraps errors in task groups. Never show raw OAuth requests.
+            while isinstance(exc, ExceptionGroup):
+                exc = exc.exceptions[0]
+            if isinstance(exc, EOFError):
+                raise EOFError from None
+            message = str(exc) if type(exc) in (ValueError, RuntimeError) else type(exc).__name__
+            console.print("Composio connection failed.", message, markup=False)
+            if not ask.confirm(
+                "Retry with the same account and tracker?", default=True
+            ).unsafe_ask():
+                return False
+
+
+def _setup(*, google=False, account=None, tracker=None):
     console.print("[bold cyan]Candidate Feedback  /  Setup[/]")
     if (
         ENV.exists()
@@ -153,51 +191,80 @@ def _setup():
     if "agent" not in cloud:
         console.print(f"The local draft agent requires {LOCAL_AGENT_MODEL}.")
 
-    from candidate_feedback.google_workspace.pairing import TEMPLATE_ID
+    if not google:
+        # Check models before requesting OAuth access or a one-time pairing key.
+        with TemporaryDirectory(dir=".", prefix=".env.setup-") as folder:
+            check_models(Settings(_env_file=_stage(folder, changes)))
 
     console.print("[bold]3. Connect Google Sheets and Gmail[/]")
-    console.print(f"Copy https://docs.google.com/spreadsheets/d/{TEMPLATE_ID}/copy", soft_wrap=True)
-    tracker = ask.text("Your spreadsheet URL or ID").unsafe_ask().strip()
-    tracker = tracker.split("/spreadsheets/d/")[-1].split("/")[0].split("?")[0]
-    if not re.fullmatch(r"[a-zA-Z0-9_-]{10,}", tracker) or tracker == TEMPLATE_ID:
-        raise ValueError("Enter your private spreadsheet copy's URL or ID.")
-    console.print("Google access covers spreadsheets and reading and creating Gmail drafts.")
-    console.print("Your new login and pairing key are saved separately from .env.")
+    copy_url = f"https://docs.google.com/spreadsheets/d/{trial.TEMPLATE_ID}/copy"
+    if not google:
+        console.print("Composio handles Sheets and Gmail. Use fictional @example.com candidates.")
+        account = _email(account or ask.text("Google email for both services").unsafe_ask())
+        copy_url += "?" + urlencode({"authuser": account})
+        changes["FEEDBACK_COMPOSIO_ACCOUNT"] = account
+    if not tracker:
+        console.print("Make a private copy of the hiring tracker and keep it open.")
+        console.print(copy_url, soft_wrap=True, markup=False)
+        if not google:
+            webbrowser.open(copy_url)
+        tracker = ask.text("Your copy's spreadsheet URL or ID").unsafe_ask()
+    tracker = trial.tracker_id(tracker)
+    console.print("Review the permissions in your browser. This app only creates drafts.")
+    console.print("Sign-in credentials and pairing keys go in the OS credential store.")
     profile = uuid4().hex
     os.environ["FEEDBACK_GOOGLE_PROFILE"] = profile
     try:
-        if not _connect_google(tracker):
+        connected = _connect_google(tracker) if google else _connect_composio(account, tracker)
+        if not connected:
             console.print("Setup cancelled. .env unchanged.")
             return
     finally:
         os.environ.pop("FEEDBACK_GOOGLE_PROFILE", None)
     changes["FEEDBACK_GOOGLE_PROFILE"] = profile
     changes["FEEDBACK_SPREADSHEET_ID"] = tracker
-    trace = ask.confirm("4. Enable local Langfuse tracing?", default=False).unsafe_ask()
+    trace = ask.confirm(
+        "4. Enable local Langfuse tracing? Requires Docker.", default=False
+    ).unsafe_ask()
     changes["FEEDBACK_LIVE_LANGFUSE"] = str(trace).lower()
+    if trace and not google:
+        content = ask.confirm(
+            "Include redacted interview notes and emails in local traces? Fictional data only.",
+            default=False,
+        ).unsafe_ask()
+        changes["FEEDBACK_LIVE_TRACE_CONTENT"] = str(content).lower()
     table = Table("Step", "Provider", title="5. Review settings")
     for step in STEPS:
         table.add_row(step, "Gemini" if step in cloud else "Qwen")
-    table.add_row("Tracker", "Sheets and Gmail verified")
-    table.add_row("Langfuse", "Enabled" if trace else "Disabled")
+    table.add_row("Connection", "Google OAuth" if google else f"Composio ({account})")
+    table.add_row("Tracker", tracker)
+    detail = (
+        "With redacted content"
+        if changes.get("FEEDBACK_LIVE_TRACE_CONTENT") == "true"
+        else "Metrics only"
+    )
+    table.add_row("Langfuse", detail if trace else "Disabled")
     console.print(table)
     if not _save(changes):
         console.print("Cancelled. .env unchanged.")
         return
     console.print("[green]Saved .env[/]. Restart any running webhook to apply changes.")
-    extra = "cloud" if mode == "Gemini" else "integrations"
-    console.print(f"uv sync --locked --extra {extra}" + (" --extra observability" if trace else ""))
+    if not shutil.which("cloudflared"):
+        console.print("Install cloudflared before starting the webhook.")
+        console.print(
+            "https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/",
+            soft_wrap=True,
+        )
     if trace:
-        console.print("Start local Langfuse first. See integrations/langfuse/README.md")
-    console.print("After installing cloudflared, start the app with")
-    console.print("uv run --no-sync candidate-feedback start")
+        console.print("Start Docker before running the app. See integrations/langfuse/README.md")
+    console.print("uv run candidate-feedback start")
 
 
-def setup():
+def setup(*, google=False, account=None, tracker=None):
     if not sys.stdin.isatty():
         raise RuntimeError("Run setup in an interactive terminal.")
     try:
-        _setup()
+        _setup(google=google, account=account, tracker=tracker)
     except (KeyboardInterrupt, EOFError):
         console.print("Cancelled. .env unchanged.")
         return 130

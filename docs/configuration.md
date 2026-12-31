@@ -1,14 +1,8 @@
 # Local configuration
 
-The environment and trigger checks work without a settings file.
-Run them from the project root. To override a default in PowerShell, start
-with a private copy of the example if one does not already exist.
-
-```powershell
-if (-not (Test-Path -LiteralPath .env)) {
-    Copy-Item -LiteralPath .env.example -Destination .env
-}
-```
+Run `uv run candidate-feedback setup` from the project root. The wizard creates
+`.env`, checks the models and pairs a private tracker. For direct Google OAuth,
+use `uv run candidate-feedback setup --google`.
 
 Settings are read from the environment first, then the project-root `.env`,
 then the defaults in `settings.py`. The `check` command validates configuration
@@ -20,18 +14,16 @@ without contacting the configured services.
 | `FEEDBACK_OLLAMA_HOST` | `http://127.0.0.1:11434` | Local Ollama endpoint on the same machine |
 | `FEEDBACK_OLLAMA_MODEL` | `qwen3:4b` | Ollama model for checks and the four feedback steps |
 | `FEEDBACK_SPREADSHEET_ID` | Empty | Private spreadsheet selected in setup. The tracker tab must be named `Applications` |
+| `FEEDBACK_COMPOSIO_ACCOUNT` | Empty | Google address verified by the Composio wizard for both services |
+| `FEEDBACK_GOOGLE_PROFILE` | Empty | Wizard-generated identifier for this setup's OS credentials |
 
 ## Environment choices
 
-- `uv sync --locked` installs LangGraph, SQLite checkpointing, Pydantic,
-  settings support, pytest and Ruff.
-- `uv sync --locked --extra cloud` adds Gemini and Google Workspace support
-  without installing the Ollama clients. The workflow still runs on your machine.
-- `uv sync --locked --extra integrations` includes the cloud dependencies plus
-  both Ollama clients for Qwen or hybrid setups. No servers are started.
-- The package targets Python 3.11 and newer. The repository selects 3.12
-  for reproducible development. Use `uv run --no-sync` after installation to
-  keep the current environment unchanged.
+`uv run` installs the default runtime and development groups. These include
+the Python clients for Composio, Google, Ollama and Langfuse. Starting the wizard
+does not download local models. Install Ollama only if you select local steps.
+Local Langfuse needs Docker and the signed webhook needs cloudflared.
+The package targets Python 3.11 and newer. The repository selects 3.12.
 
 ## Choose a provider
 

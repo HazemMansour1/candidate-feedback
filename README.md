@@ -38,12 +38,12 @@ https://github.com/user-attachments/assets/6e2f47bf-5c30-4cc4-bc5e-5bde28f8273f
 
 ### From interview notes to a reviewed draft
 
-When a recruiter marks an application **Rejected**, Apps Script sends a signed event with the application ID and the previous and new decisions. FastAPI verifies the signature. The workflow then uses Google Sheets MCP (Model Context Protocol) to find the matching row and read **Interview Notes** from column F.
+When a recruiter marks an application **Rejected**, Apps Script sends a signed event with the application ID and the previous and new decisions. FastAPI verifies the signature. The workflow then uses Composio MCP (Model Context Protocol) to find the matching row and read **Interview Notes** from column F.
 
 ```mermaid
 flowchart TD
     edit["Google Sheets · Mark application Rejected"] -->|Apps Script via Cloudflare| api["FastAPI · Verify signed event"]
-    api --> extract["Google Sheets MCP · Read row and interview notes by ID"]
+    api --> extract["Google Sheets via MCP · Read row and interview notes by ID"]
     extract --> eligible
     subgraph workflow["LangGraph · Feedback workflow"]
         eligible{"Eligible?"} -->|No| skip["Skip application"]
@@ -59,8 +59,8 @@ flowchart TD
         neutral --> agent
     end
     workflow -.->|Optional traces| traces["Langfuse"]
-    agent -->|If still eligible and no draft exists| gmail["Gmail MCP · Create and verify draft"]
-    gmail --> update["Google Sheets MCP · Save the draft link and status"]
+    agent -->|If still eligible and no draft exists| gmail["Gmail via MCP · Create and verify draft"]
+    gmail --> update["Google Sheets via MCP · Save the draft link and status"]
     update --> human["Recruiter reviews the email in Gmail"]
     classDef focus fill:#102d36,stroke:#297b72,color:#fff
     classDef result fill:#dbf5e9,stroke:#258368,color:#11483c
@@ -80,7 +80,7 @@ flowchart TD
 
 ### Draft agent
 
-The [draft agent](src/candidate_feedback/google_workspace/agent.py) receives an approved email or the neutral fallback. Solid arrows show the order of its [four tools](src/candidate_feedback/google_workspace/tools.py). Dashed arrows show calls to the [Google Workspace MCP servers](src/candidate_feedback/google_workspace/mcp.py).
+The [draft agent](src/candidate_feedback/google_workspace/agent.py) receives an approved email or the neutral fallback. Solid arrows show the order of its [four tools](src/candidate_feedback/google_workspace/tools.py). Dashed arrows show calls to Gmail and Sheets through [Composio MCP](src/candidate_feedback/composio/workspace.py).
 
 ```mermaid
 flowchart TD
@@ -89,9 +89,9 @@ flowchart TD
         lookup -->|No existing draft| create["3. Create and verify the draft"]
         create -->|Verified| update["4. Save the status and draft link"]
     end
-    check -.->|Read application status| sheets["Google Sheets MCP"]
+    check -.->|Read application status| sheets["Google Sheets via MCP"]
     lookup -.->|Check column H| sheets
-    create -.->|Create and read back| gmail["Gmail MCP"]
+    create -.->|Create and read back| gmail["Gmail via MCP"]
     update -.->|Write and confirm| sheets
     classDef focus fill:#102d36,stroke:#297b72,color:#fff
     classDef service fill:#dbf5e9,stroke:#258368,color:#11483c
@@ -103,80 +103,46 @@ The agent checks for duplicates by **application ID** in Sheets. It reads the Gm
 
 ## How to run
 
-**Testing the Composio branch?** Follow the [Composio setup guide](COMPOSIO.md) for the same tracker and edit trigger with managed Google sign-in. The steps below use Google’s own MCP servers.
+This branch uses [Composio](COMPOSIO.md) to connect Gmail and Google Sheets. Use a dedicated Google account and fictional candidates with `@example.com` addresses. The agent never sends email.
 
-This guide uses **Gemini** with no local model download. You can also [use Qwen or mix providers](docs/configuration.md#choose-a-provider).
+### 1. Run the wizard
 
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/). In the project folder containing `pyproject.toml`, run
 
-**If a check fails**
+```sh
+uv run candidate-feedback setup
+```
 
-| Symptom | Next step |
-| --- | --- |
-| No interactive console | Open a terminal on your computer in the project folder and run the setup command there. |
-| Google sign-in or tracker check fails | Check the [Google setup guide](docs/google-credentials.md#if-youre-stuck). Confirm the test account can edit your private copy and it has an **Applications** tab. |
-| Cloudflare cannot reach the webhook | Check that your network can resolve and reach the temporary `*.trycloudflare.com` address. After the failed process exits, retry the start command. Wait for **Check Connection** before editing. |
+1. Choose **Gemini** and enter a [Gemini API key](https://aistudio.google.com/apikey) for a cloud-only setup. [Qwen and hybrid modes](docs/configuration.md#choose-a-provider) also require Ollama.
+2. Enter the Google address you want to use. Make a **private copy** of the tracker that opens, then paste the copy's URL into the terminal.
+3. Sign in to Composio. Review the permissions and connect Gmail and Google Sheets with that same Google account.
+4. When prompted, select **Candidate Feedback → Activate Automation** in your copy. Keep the key visible, press Enter in the terminal, then paste the key at the hidden prompt.
+5. Choose whether to enable local Langfuse and include redacted content. Review the settings and choose **Yes** to save.
+
+`uv` installs the Python packages automatically. The wizard creates a private local `.env` file. Keep it and any backups private because they can contain your Gemini key. The pairing key and Composio credentials stay in your OS credential store.
+
+### 2. Start the app
+
+If you enabled Langfuse, start Docker first. Run
+
+```sh
+uv run candidate-feedback start
+```
+
+Wait for **Ready** and leave the terminal open. In Sheets, select **Candidate Feedback → Check Connection**. Cloudflare DNS can take several minutes on startup.
+
+### 3. Try one rejection
+
+On **Applications**, choose a row with **Not started** in column G and a blank column H. Change just its **Decision** dropdown to **Rejected**. When the status changes to **Draft created**, click **Open draft** to review the email in Gmail. If tracing is enabled, the terminal prints the trace link.
+
+Press Ctrl+C to stop. Next time, use only the start command. Offline edits do not replay. If a run stops midway, check both Gmail and Sheets before retrying.
+
+<details>
+<summary>Use Google's own MCP servers instead</summary>
+
+Follow the [Google credentials guide](docs/google-credentials.md) and run `uv run candidate-feedback setup --google`. This path asks for your own Desktop OAuth JSON. The same start command loads your saved connection. The optional `start --poll` mode is available only for direct Google connections.
 
 </details>
-
-### 1. Get the project
-
-Install [Git](https://git-scm.com/downloads) and [uv](https://docs.astral.sh/uv/getting-started/installation/). Open a terminal and run these commands once.
-
-```sh
-git clone https://github.com/HazemMansour1/candidate-feedback.git
-cd candidate-feedback
-```
-
-### 2. Prepare your Google account
-
-- Install [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/). Check that `cloudflared --version` prints a version in your terminal.
-- Follow **steps 1–4** of the [Google credentials guide with screenshots](docs/google-credentials.md). Save the **Desktop OAuth JSON** outside the repository.
-- With the same Google test account, [copy the tracker](https://docs.google.com/spreadsheets/d/1Ad-xTmuhgAOqgmBgk7bYp2d2LihW7paqYV-Bxe-Kuek/copy). Keep your private copy open.
-- Create a [Gemini API key](https://aistudio.google.com/apikey). The wizard will ask for the key and the JSON file separately.
-
-> Use fictional candidates. Gemini receives the interview notes and uses API quota. Keep your tracker, credentials, and `.env` private.
-
-### 3. Run the setup wizard
-
-```sh
-uv run --locked candidate-feedback setup
-```
-
-1. Choose **Gemini**, then paste your API key.
-2. Paste the URL of **your copy** of the tracker. Enter the path to your downloaded JSON file and sign in with the test account.
-3. When the terminal asks you to activate automation, open **Candidate Feedback → Activate Automation** in Sheets. Review the permissions and keep the pairing key visible.
-4. Press **Enter** in the terminal, then paste the key at the hidden prompt. The sheet shows it only once.
-5. Choose **No** for Langfuse on your first run. Choose **Yes** to check the API key and **Yes** to save `.env`.
-
-After **Saved .env**, install the Google packages using the wizard’s command for Gemini with tracing off.
-
-```sh
-uv sync --locked --extra cloud
-```
-
-### 4. Start the app
-
-```sh
-uv run --no-sync candidate-feedback start
-```
-
-Wait for **Ready for rejection events** and leave the terminal open. In Sheets, select **Candidate Feedback → Check Connection**. You should see **Connected. The edit trigger is active.**
-
-If you see **Waiting for Cloudflare DNS**, leave the terminal open. The app checks the same address every 10 seconds for up to 15 minutes and shows elapsed time. Restarting requests a new address and starts the wait over. The app updates Sheets only after the public address reaches your local server.
-
-If the wait times out, or you prefer to skip Cloudflare, stop any running instance with **Ctrl+C** and run `uv run --no-sync candidate-feedback start --poll`.
-
-Polling marks the webhook offline in J1 and checks Sheets directly every 15 seconds between runs. Wait for **Ready. Checking Sheets** in the terminal. The Apps Script connection check will show offline and its edit trigger may report errors. Only existing IDs that change from a recognized decision to Rejected between checks are processed. Brief changes between checks can be missed. Run just one instance. Restart normally to restore webhook delivery.
-
-### 5. Test one rejection
-
-1. On the **Applications** tab, find a row with **Not started** in column G, a blank column H, and a decision other than **Rejected**.
-2. Change only that row’s **Decision** in column E to **Rejected**.
-3. Wait for **Draft created** in column G. Click **Open draft** in column H to review the email in Gmail using the same Google account. Nothing is sent.
-
-**Stop and restart.** Press **Ctrl+C** to stop. Next time, run only the [start command](#4-start-the-app) from the project folder. Keep one instance running per tracker. Edits made while offline won’t replay.
-
-If the app stops mid-run, check Gmail and Sheets before retrying. A draft can exist even if the link is missing. [Sign-in help](docs/google-credentials.md#if-youre-stuck) · [Pairing and connection help](integrations/google_sheets/README.md)
 
 ## Tests and traces
 
@@ -199,7 +165,7 @@ The batch checks [200 fictional applications](examples/candidates_200.json). Exp
 
 ## Code guide
 
-- [Setup](src/candidate_feedback/setup.py) → [Startup](src/candidate_feedback/start.py) → [Webhook](src/candidate_feedback/webhook.py)
+- [Setup](src/candidate_feedback/setup.py) → [Composio startup](src/candidate_feedback/composio/trial.py) → [Webhook](src/candidate_feedback/webhook.py)
 - [Workflow](src/candidate_feedback/workflow/graph.py) → [Nodes](src/candidate_feedback/workflow/nodes.py) → [Prompts](src/candidate_feedback/prompts/)
 - [Draft agent](src/candidate_feedback/google_workspace/agent.py) → [Tools](src/candidate_feedback/google_workspace/tools.py) → [Google operations](src/candidate_feedback/google_workspace/operations.py)
 

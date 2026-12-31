@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AnyHttpUrl, Field, SecretStr, field_validator
+from pydantic import AnyHttpUrl, EmailStr, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ProviderName = Literal["qwen", "gemini"]
@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     evaluate_temperature: float = Field(default=0.0, ge=0, allow_inf_nan=False)
     revise_temperature: float = Field(default=0.4, ge=0, allow_inf_nan=False)
     spreadsheet_id: str = ""
+    composio_account: EmailStr | None = None
     live_langfuse: bool = False
     live_trace_content: bool = False
 

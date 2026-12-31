@@ -1,4 +1,4 @@
-"""Isolated Composio Connect client. No project .env or Google credentials."""
+"""Use a separate Composio sign-in for each wizard profile."""
 
 import asyncio
 import webbrowser
@@ -12,6 +12,8 @@ from mcp.client.auth import OAuthClientProvider
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.auth import OAuthClientInformationFull, OAuthClientMetadata, OAuthToken
 
+from candidate_feedback.google_workspace.auth import profile
+
 URL = "https://connect.composio.dev/mcp"
 SERVICE = "candidate-feedback.composio-try"
 PORT = 58147
@@ -19,19 +21,23 @@ CALLBACK = f"http://127.0.0.1:{PORT}/callback"
 
 
 class Store:
+    def __init__(self):
+        name = profile()
+        self.service = f"{SERVICE}.{name}" if name else SERVICE
+
     async def get_tokens(self):
-        value = keyring.get_password(SERVICE, "token")
+        value = keyring.get_password(self.service, "token")
         return OAuthToken.model_validate_json(value) if value else None
 
     async def set_tokens(self, tokens):
-        keyring.set_password(SERVICE, "token", tokens.model_dump_json(exclude_none=True))
+        keyring.set_password(self.service, "token", tokens.model_dump_json(exclude_none=True))
 
     async def get_client_info(self):
-        value = keyring.get_password(SERVICE, "client")
+        value = keyring.get_password(self.service, "client")
         return OAuthClientInformationFull.model_validate_json(value) if value else None
 
     async def set_client_info(self, client):
-        keyring.set_password(SERVICE, "client", client.model_dump_json(exclude_none=True))
+        keyring.set_password(self.service, "client", client.model_dump_json(exclude_none=True))
 
 
 async def login_redirect(url):

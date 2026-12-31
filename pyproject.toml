@@ -42,10 +42,14 @@ observability = [
 ]
 
 [dependency-groups]
+runtime = ["candidate-feedback[integrations,observability]"]
 dev = [
     "pytest>=8.3,<10",
     "ruff>=0.11,<1",
 ]
+
+[tool.uv]
+default-groups = ["runtime", "dev"]
 
 [project.scripts]
 candidate-feedback = "candidate_feedback.cli:main"

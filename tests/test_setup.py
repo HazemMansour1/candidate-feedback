@@ -12,7 +12,7 @@ from candidate_feedback.settings import Settings
 
 @pytest.fixture
 def wizard(monkeypatch):
-    monkeypatch.setattr(sys, "argv", ["candidate-feedback", "setup"])
+    monkeypatch.setattr(sys, "argv", ["candidate-feedback", "setup", "--google"])
     monkeypatch.setattr(sys, "stdin", Mock(isatty=lambda: True))
     question = Mock()
     for name in ("select", "confirm", "password", "text", "checkbox", "path"):
@@ -22,6 +22,8 @@ def wizard(monkeypatch):
     monkeypatch.setattr(setup.auth, "interactive_login", Mock(return_value=True))
     monkeypatch.setattr(setup.mcp, "verify_workspace", AsyncMock())
     monkeypatch.setattr(setup, "find_spec", lambda _: True)
+
+    monkeypatch.setattr(setup.webbrowser, "open", Mock())
 
     def run(*answers):
         question.unsafe_ask.side_effect = answers
@@ -35,7 +37,7 @@ def test_interrupt(wizard):
     assert not setup.ENV.exists()
 
 
-TRACKER = "https://docs.google.com/spreadsheets/d/example12345/edit"
+TRACKER = "https://docs.google.com/spreadsheets/u/3/d/example12345/edit"
 GOOGLE = [TRACKER, "download.json"]
 
 
@@ -65,7 +67,7 @@ def test_clean_install(wizard, mode, capsys):
         assert settings.gemini_api_key.get_secret_value() == "fictional-secret"
     output = capsys.readouterr().out
     assert "fictional-secret" not in output
-    assert "uv run --no-sync candidate-feedback start" in output
+    assert "uv run candidate-feedback start" in output
     assert "Demo" not in [c.value for c in setup.ask.select.call_args.kwargs["choices"]]
 
 
@@ -158,3 +160,112 @@ def test_model_check_uses_only_selected_providers(monkeypatch, mode, overrides, 
         request.assert_called_once_with(
             "http://127.0.0.1:11434/api/tags", trust_env=False, timeout=5
         )
+
+
+@pytest.fixture
+def composio_wizard(wizard, monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["candidate-feedback", "setup"])
+    monkeypatch.setattr(setup, "check_models", Mock())
+    monkeypatch.setattr(setup.trial, "pair", AsyncMock())
+    return wizard
+
+
+@pytest.mark.parametrize(
+    ("mode", "config", "trace", "content"),
+    [
+        ("Gemini", ["fake-secret"], True, True),
+        ("Hybrid", [["generate", "revise"], "fake-secret", "qwen3:8b"], True, False),
+        ("Qwen", ["qwen3:8b"], False, False),
+    ],
+)
+def test_unified_wizard_and_start(
+    composio_wizard, mode, config, trace, content, monkeypatch, capsys
+):
+    account = "recruiter@example.com"
+    trace_answers = [trace, content] if trace else [False]
+    assert composio_wizard(mode, *config, account, TRACKER, *trace_answers, True) == 0
+    settings = Settings()
+    assert settings.composio_account == account
+    assert settings.spreadsheet_id == "example12345"
+    assert settings.live_langfuse is trace
+    assert settings.live_trace_content is content
+    assert settings.generate_provider == ("qwen" if mode == "Qwen" else "gemini")
+    assert settings.agent_provider == ("gemini" if mode == "Gemini" else "qwen")
+    assert setup.auth.profile()
+    assert not setup.trial.CONFIG.exists()
+    assert "FEEDBACK_GOOGLE_PROFILE" not in setup.os.environ
+    setup.check_models.assert_called_once()
+    setup.webbrowser.open.assert_called_once()
+    assert "/copy?authuser=recruiter%40example.com" in setup.webbrowser.open.call_args.args[0]
+    setup.trial.pair.assert_awaited_once_with(account, "example12345")
+    setup.auth.import_client.assert_not_called()
+    setup.ask.path.assert_not_called()
+    output = capsys.readouterr().out
+    assert "fake-secret" not in output and "JSON" not in output
+    assert "uv run candidate-feedback start" in output
+
+    monkeypatch.setattr(setup.trial, "start", Mock())
+    monkeypatch.setattr(sys, "argv", ["candidate-feedback", "start"])
+    assert main() == 0
+    setup.trial.start.assert_called_once_with(False)
+    monkeypatch.setattr(sys, "argv", ["candidate-feedback", "start", "--poll"])
+    assert main() == 1
+
+
+def test_invalid_model_stops_before_login(composio_wizard):
+    setup.check_models.side_effect = RuntimeError("Check failed")
+    assert composio_wizard("Gemini", "fake-secret") == 1
+    setup.webbrowser.open.assert_not_called()
+    setup.trial.pair.assert_not_called()
+    assert not setup.ENV.exists()
+    assert not list(setup.ENV.parent.glob(".env.*"))
+
+
+def test_cancel_after_retry_keeps_previous_setup(composio_wizard):
+    previous = b"FEEDBACK_PROVIDER=qwen\r\n"
+    setup.ENV.write_bytes(previous)
+    setup.trial.pair.side_effect = [ExceptionGroup("MCP", [RuntimeError("Sign-in failed")]), None]
+    assert (
+        composio_wizard(
+            True, "Gemini", "fake-secret", "owner@example.com", TRACKER, True, False, False
+        )
+        == 0
+    )
+    assert setup.trial.pair.await_count == 2
+    assert setup.ENV.read_bytes() == previous
+    assert not setup.trial.CONFIG.exists()
+    assert "FEEDBACK_GOOGLE_PROFILE" not in setup.os.environ
+
+
+def test_pairing_inactive_copy_then_activation(wizard, monkeypatch, capsys):
+    from contextlib import nullcontext
+
+    from candidate_feedback.composio import connect
+    from candidate_feedback.google_workspace import pairing
+
+    monkeypatch.setattr(sys, "argv", ["candidate-feedback", "setup"])
+    monkeypatch.setattr(setup, "check_models", Mock())
+    monkeypatch.setattr(connect, "session", lambda: nullcontext(object()))
+    monkeypatch.setattr(setup.trial, "connections", AsyncMock(return_value={}))
+    monkeypatch.setattr(setup.trial, "authorize", AsyncMock())
+    monkeypatch.setattr(
+        setup.trial, "verify", AsyncMock(return_value={"gmail": "a", "googlesheets": "b"})
+    )
+    monkeypatch.setattr("builtins.input", lambda prompt: "")
+    key = "f" * 64
+    marker = "CF1:" + pairing.sign(key, b"pair:example12345")
+    read = AsyncMock(side_effect=[[[*setup.trial.HEADERS, "", "", "CF1:inactive"]], [[marker]]])
+    monkeypatch.setattr(setup.trial.ComposioWorkspace, "read", read)
+    vault = Mock()
+    vault.get_password.return_value = None
+    monkeypatch.setattr(pairing, "credential_store", lambda: vault)
+    monkeypatch.setattr(pairing, "getpass", lambda prompt: key)
+    assert wizard("Gemini", "fake-secret", "owner@example.com", TRACKER, False, True) == 0
+    profile = setup.auth.profile()
+    assert connect.Store().service == f"{connect.SERVICE}.{profile}"
+    vault.set_password.assert_called_once_with(pairing.SERVICE, profile + ":example12345", key)
+    assert key not in setup.ENV.read_text()
+    assert key not in capsys.readouterr().out
+    setup.trial.authorize.assert_awaited_once()
+    setup.trial.verify.assert_awaited_once()
+    assert read.await_count == 2
