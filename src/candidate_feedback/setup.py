@@ -18,7 +18,7 @@ from pydantic import EmailStr, TypeAdapter, ValidationError
 from rich.console import Console
 from rich.table import Table
 
-from candidate_feedback.composio import trial
+from candidate_feedback.composio import automation
 from candidate_feedback.google_workspace import auth, mcp
 from candidate_feedback.providers import gemini
 from candidate_feedback.providers.llm import check_models
@@ -117,10 +117,15 @@ def _email(value):
 
 
 def _connect_composio(account, tracker):
-    console.print("Sign in to Composio in the browser, then connect Gmail and Google Sheets.")
+    console.print("Sign in to Composio. Connect only Gmail and Google Sheets.")
+    console.print(
+        "Allow reading and creating Gmail drafts and viewing and editing Sheets. "
+        "Leave unrelated permissions unchecked."
+    )
+    console.print("Google may bundle broader access. Review each request before continuing.")
     while True:
         try:
-            asyncio.run(trial.pair(account, tracker))
+            asyncio.run(automation.pair(account, tracker))
             return True
         except (ExceptionGroup, RuntimeError, ValueError, OSError) as exc:
             # MCP wraps errors in task groups. Never show raw OAuth requests.
@@ -176,7 +181,10 @@ def _setup(*, google=False, account=None, tracker=None):
 
     console.print("[bold]2. Configure models[/]")
     if cloud:
-        console.print("Google receives selected step inputs. Use fictional data for testing.")
+        console.print(
+            "Gemini receives the inputs for the steps you select. "
+            "Keep personal and confidential data out of unpaid Gemini."
+        )
         if "sanitize" in cloud:
             console.print("[yellow]This includes raw interview notes.[/]")
         console.print("https://aistudio.google.com/apikey  -  Stored in plaintext in .env")
@@ -197,9 +205,8 @@ def _setup(*, google=False, account=None, tracker=None):
             check_models(Settings(_env_file=_stage(folder, changes)))
 
     console.print("[bold]3. Connect Google Sheets and Gmail[/]")
-    copy_url = f"https://docs.google.com/spreadsheets/d/{trial.TEMPLATE_ID}/copy"
+    copy_url = f"https://docs.google.com/spreadsheets/d/{automation.TEMPLATE_ID}/copy"
     if not google:
-        console.print("Composio handles Sheets and Gmail. Use fictional @example.com candidates.")
         account = _email(account or ask.text("Google email for both services").unsafe_ask())
         copy_url += "?" + urlencode({"authuser": account})
         changes["FEEDBACK_COMPOSIO_ACCOUNT"] = account
@@ -209,8 +216,8 @@ def _setup(*, google=False, account=None, tracker=None):
         if not google:
             webbrowser.open(copy_url)
         tracker = ask.text("Your copy's spreadsheet URL or ID").unsafe_ask()
-    tracker = trial.tracker_id(tracker)
-    console.print("Review the permissions in your browser. This app only creates drafts.")
+    tracker = automation.tracker_id(tracker)
+    console.print("The agent saves Gmail drafts for your review. It never sends email.")
     console.print("Sign-in credentials and pairing keys go in the OS credential store.")
     profile = uuid4().hex
     os.environ["FEEDBACK_GOOGLE_PROFILE"] = profile
@@ -227,9 +234,13 @@ def _setup(*, google=False, account=None, tracker=None):
         "4. Enable local Langfuse tracing? Requires Docker.", default=False
     ).unsafe_ask()
     changes["FEEDBACK_LIVE_LANGFUSE"] = str(trace).lower()
-    if trace and not google:
+    if trace:
+        console.print(
+            "Detailed traces cover all applications. "
+            "Recognized first names, application IDs and email addresses are masked."
+        )
         content = ask.confirm(
-            "Include redacted interview notes and emails in local traces? Fictional data only.",
+            "Include interview notes, removed remarks and drafts in local traces?",
             default=False,
         ).unsafe_ask()
         changes["FEEDBACK_LIVE_TRACE_CONTENT"] = str(content).lower()

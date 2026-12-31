@@ -51,7 +51,7 @@ def test_clean_install(wizard, mode, capsys):
     previous = setup.auth.client_path()
     previous.parent.mkdir(parents=True)
     previous.write_text("unrelated")
-    assert wizard(mode, *args[mode], *GOOGLE, True, False, True) == 0
+    assert wizard(mode, *args[mode], *GOOGLE, True, False, False, True) == 0
     settings = Settings()
     assert settings.spreadsheet_id == "example12345" and settings.live_langfuse
     assert settings.generate_provider == ("qwen" if mode == "Qwen" else "gemini")
@@ -166,7 +166,7 @@ def test_model_check_uses_only_selected_providers(monkeypatch, mode, overrides, 
 def composio_wizard(wizard, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["candidate-feedback", "setup"])
     monkeypatch.setattr(setup, "check_models", Mock())
-    monkeypatch.setattr(setup.trial, "pair", AsyncMock())
+    monkeypatch.setattr(setup.automation, "pair", AsyncMock())
     return wizard
 
 
@@ -192,22 +192,22 @@ def test_unified_wizard_and_start(
     assert settings.generate_provider == ("qwen" if mode == "Qwen" else "gemini")
     assert settings.agent_provider == ("gemini" if mode == "Gemini" else "qwen")
     assert setup.auth.profile()
-    assert not setup.trial.CONFIG.exists()
+    assert not setup.automation.CONFIG.exists()
     assert "FEEDBACK_GOOGLE_PROFILE" not in setup.os.environ
     setup.check_models.assert_called_once()
     setup.webbrowser.open.assert_called_once()
     assert "/copy?authuser=recruiter%40example.com" in setup.webbrowser.open.call_args.args[0]
-    setup.trial.pair.assert_awaited_once_with(account, "example12345")
+    setup.automation.pair.assert_awaited_once_with(account, "example12345")
     setup.auth.import_client.assert_not_called()
     setup.ask.path.assert_not_called()
     output = capsys.readouterr().out
     assert "fake-secret" not in output and "JSON" not in output
     assert "uv run candidate-feedback start" in output
 
-    monkeypatch.setattr(setup.trial, "start", Mock())
+    monkeypatch.setattr(setup.automation, "start", Mock())
     monkeypatch.setattr(sys, "argv", ["candidate-feedback", "start"])
     assert main() == 0
-    setup.trial.start.assert_called_once_with(False)
+    setup.automation.start.assert_called_once_with(False)
     monkeypatch.setattr(sys, "argv", ["candidate-feedback", "start", "--poll"])
     assert main() == 1
 
@@ -216,7 +216,7 @@ def test_invalid_model_stops_before_login(composio_wizard):
     setup.check_models.side_effect = RuntimeError("Check failed")
     assert composio_wizard("Gemini", "fake-secret") == 1
     setup.webbrowser.open.assert_not_called()
-    setup.trial.pair.assert_not_called()
+    setup.automation.pair.assert_not_called()
     assert not setup.ENV.exists()
     assert not list(setup.ENV.parent.glob(".env.*"))
 
@@ -224,16 +224,19 @@ def test_invalid_model_stops_before_login(composio_wizard):
 def test_cancel_after_retry_keeps_previous_setup(composio_wizard):
     previous = b"FEEDBACK_PROVIDER=qwen\r\n"
     setup.ENV.write_bytes(previous)
-    setup.trial.pair.side_effect = [ExceptionGroup("MCP", [RuntimeError("Sign-in failed")]), None]
+    setup.automation.pair.side_effect = [
+        ExceptionGroup("MCP", [RuntimeError("Sign-in failed")]),
+        None,
+    ]
     assert (
         composio_wizard(
             True, "Gemini", "fake-secret", "owner@example.com", TRACKER, True, False, False
         )
         == 0
     )
-    assert setup.trial.pair.await_count == 2
+    assert setup.automation.pair.await_count == 2
     assert setup.ENV.read_bytes() == previous
-    assert not setup.trial.CONFIG.exists()
+    assert not setup.automation.CONFIG.exists()
     assert "FEEDBACK_GOOGLE_PROFILE" not in setup.os.environ
 
 
@@ -246,16 +249,18 @@ def test_pairing_inactive_copy_then_activation(wizard, monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["candidate-feedback", "setup"])
     monkeypatch.setattr(setup, "check_models", Mock())
     monkeypatch.setattr(connect, "session", lambda: nullcontext(object()))
-    monkeypatch.setattr(setup.trial, "connections", AsyncMock(return_value={}))
-    monkeypatch.setattr(setup.trial, "authorize", AsyncMock())
+    monkeypatch.setattr(setup.automation, "connections", AsyncMock(return_value={}))
+    monkeypatch.setattr(setup.automation, "authorize", AsyncMock())
     monkeypatch.setattr(
-        setup.trial, "verify", AsyncMock(return_value={"gmail": "a", "googlesheets": "b"})
+        setup.automation, "verify", AsyncMock(return_value={"gmail": "a", "googlesheets": "b"})
     )
     monkeypatch.setattr("builtins.input", lambda prompt: "")
     key = "f" * 64
     marker = "CF1:" + pairing.sign(key, b"pair:example12345")
-    read = AsyncMock(side_effect=[[[*setup.trial.HEADERS, "", "", "CF1:inactive"]], [[marker]]])
-    monkeypatch.setattr(setup.trial.ComposioWorkspace, "read", read)
+    read = AsyncMock(
+        side_effect=[[[*setup.automation.HEADERS, "", "", "CF1:inactive"]], [[marker]]]
+    )
+    monkeypatch.setattr(setup.automation.ComposioWorkspace, "read", read)
     vault = Mock()
     vault.get_password.return_value = None
     monkeypatch.setattr(pairing, "credential_store", lambda: vault)
@@ -265,7 +270,11 @@ def test_pairing_inactive_copy_then_activation(wizard, monkeypatch, capsys):
     assert connect.Store().service == f"{connect.SERVICE}.{profile}"
     vault.set_password.assert_called_once_with(pairing.SERVICE, profile + ":example12345", key)
     assert key not in setup.ENV.read_text()
-    assert key not in capsys.readouterr().out
-    setup.trial.authorize.assert_awaited_once()
-    setup.trial.verify.assert_awaited_once()
+    output = capsys.readouterr().out
+    assert key not in output
+    assert "Activate Automation" in output and "Advanced" in output and "unsafe" in output
+    assert "unrelated permissions" in output and "Google Sheets" in output
+    assert "fictional" not in output and "@example.com candidates" not in output
+    setup.automation.authorize.assert_awaited_once()
+    setup.automation.verify.assert_awaited_once()
     assert read.await_count == 2

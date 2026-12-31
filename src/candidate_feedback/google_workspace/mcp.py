@@ -65,7 +65,11 @@ async def discover() -> None:
 async def verify_workspace(spreadsheet_id: str, *, pair=False) -> None:
     """Only inspect draft capabilities and the header row during setup."""
     from candidate_feedback.google_workspace.operations import _read_values, valid_headers
-    from candidate_feedback.google_workspace.pairing import TEMPLATE_ID, pair_tracker
+    from candidate_feedback.google_workspace.pairing import (
+        TEMPLATE_ID,
+        pair_tracker,
+        prompt_activation,
+    )
 
     if spreadsheet_id == TEMPLATE_ID:
         raise ValueError("Use File > Make a copy and paste the URL of your private copy.")
@@ -86,8 +90,7 @@ async def verify_workspace(spreadsheet_id: str, *, pair=False) -> None:
         raise ValueError("Check Applications!A1:H1 against integrations/google_sheets/README.md.")
     marker = pairing[0][0] if pairing and pairing[0] else ""
     if pair and marker == "CF1:inactive":
-        print("In Sheets, choose Candidate Feedback > Activate Automation and approve access.")
-        input("Keep the pairing key open, then press Enter here to continue: ")
+        prompt_activation()
         try:
             async with connect(SERVERS["Sheets"], access_token()) as sheets:
                 pairing = await _read_values(sheets, spreadsheet_id, "K1")

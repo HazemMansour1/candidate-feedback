@@ -103,44 +103,50 @@ The agent checks for duplicates by **application ID** in Sheets. It reads the Gm
 
 ## How to run
 
-This branch uses [Composio](COMPOSIO.md) to connect Gmail and Google Sheets. Use a dedicated Google account and fictional candidates with `@example.com` addresses. The agent never sends email.
+Install [Git](https://git-scm.com/downloads), [uv](https://docs.astral.sh/uv/getting-started/installation/) and [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/). The default setup uses **Composio** for Gmail and Google Sheets. You can skip Google Cloud project setup and OAuth downloads.
 
-### 1. Run the wizard
-
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/). In the project folder containing `pyproject.toml`, run
+### 1. Clone and configure
 
 ```sh
+git clone https://github.com/HazemMansour1/candidate-feedback.git
+cd candidate-feedback
 uv run candidate-feedback setup
 ```
 
-1. Choose **Gemini** and enter a [Gemini API key](https://aistudio.google.com/apikey) for a cloud-only setup. [Qwen and hybrid modes](docs/configuration.md#choose-a-provider) also require Ollama.
-2. Enter the Google address you want to use. Make a **private copy** of the tracker that opens, then paste the copy's URL into the terminal.
-3. Sign in to Composio. Review the permissions and connect Gmail and Google Sheets with that same Google account.
-4. When prompted, select **Candidate Feedback → Activate Automation** in your copy. Keep the key visible, press Enter in the terminal, then paste the key at the hidden prompt.
-5. Choose whether to enable local Langfuse and include redacted content. Review the settings and choose **Yes** to save.
+1. Choose **Gemini** with a [Gemini API key](https://aistudio.google.com/apikey) or [Qwen or Hybrid](docs/configuration.md#choose-a-provider) with Ollama. Keep personal and confidential data out of [unpaid Gemini services](https://ai.google.dev/gemini-api/terms#unpaid-services).
+2. Enter your Google email. Make a **private copy** of the tracker that opens and paste your copy’s URL into the terminal.
+3. Sign in to Composio. Connect **only Gmail and Google Sheets** using the same Google account. Allow access to read and create Gmail drafts and to view and edit Sheets. Leave unrelated permissions unchecked. Review any broader permissions Google groups together.
 
-`uv` installs the Python packages automatically. The wizard creates a private local `.env` file. Keep it and any backups private because they can contain your Gemini key. The pairing key and Composio credentials stay in your OS credential store.
+### 2. Activate automation
 
-### 2. Start the app
+In your copy, choose **Candidate Feedback → Activate Automation**. Reload the sheet if the menu is missing.
 
-If you enabled Langfuse, start Docker first. Run
+> **Google hasn’t verified this app?** Google may show this warning for the Apps Script in your copy. Check **Extensions → Apps Script** against [Code.gs](integrations/google_sheets/Code.gs). It watches this spreadsheet for edits and sends the application ID and decisions to your webhook. It has no Gmail access.
+>
+> If the code matches and you trust the copy, choose **Advanced → Go to [project name] (unsafe)**. Review the spreadsheet, trigger and external connection permissions, then choose **Allow** if you agree. [Google’s explanation](https://developers.google.com/apps-script/api/troubleshoot-authentication-authorization)
+
+Keep the pairing key visible, press Enter in the terminal and paste the key at the hidden prompt. Choose whether to enable [local Langfuse](integrations/langfuse/README.md) and detailed traces. Confirm to save your settings in `.env`. The pairing key and Composio credentials go in your OS credential store.
+
+### 3. Start the app
+
+If you enabled Langfuse, start Docker first.
 
 ```sh
 uv run candidate-feedback start
 ```
 
-Wait for **Ready** and leave the terminal open. In Sheets, select **Candidate Feedback → Check Connection**. Cloudflare DNS can take several minutes on startup.
+Wait for **Ready**, keep the terminal open and select **Candidate Feedback → Check Connection** in Sheets. The Cloudflare tunnel can take a few minutes to connect.
 
-### 3. Try one rejection
+### 4. Review a draft
 
-On **Applications**, choose a row with **Not started** in column G and a blank column H. Change just its **Decision** dropdown to **Rejected**. When the status changes to **Draft created**, click **Open draft** to review the email in Gmail. If tracing is enabled, the terminal prints the trace link.
+In **Applications**, find a row with **Not started** in column G and an empty column H. Change its **Decision** dropdown to **Rejected**. When the status becomes **Draft created**, click **Open draft** to review it in Gmail. The agent never sends email.
 
-Press Ctrl+C to stop. Next time, use only the start command. Offline edits do not replay. If a run stops midway, check both Gmail and Sheets before retrying.
+Press Ctrl+C to stop. Next time, just run the start command. Edits made while offline are not replayed. [Composio troubleshooting](COMPOSIO.md)
 
 <details>
-<summary>Use Google's own MCP servers instead</summary>
+<summary>Already using direct Google OAuth?</summary>
 
-Follow the [Google credentials guide](docs/google-credentials.md) and run `uv run candidate-feedback setup --google`. This path asks for your own Desktop OAuth JSON. The same start command loads your saved connection. The optional `start --poll` mode is available only for direct Google connections.
+Your existing configuration still works. To switch to Composio, run `uv run candidate-feedback setup` and choose **Start fresh**. Saving backs up your previous `.env`. For a new direct Google connection, follow the [Google credentials guide](docs/google-credentials.md) and run `uv run candidate-feedback setup --google`.
 
 </details>
 
@@ -165,7 +171,7 @@ The batch checks [200 fictional applications](examples/candidates_200.json). Exp
 
 ## Code guide
 
-- [Setup](src/candidate_feedback/setup.py) → [Composio startup](src/candidate_feedback/composio/trial.py) → [Webhook](src/candidate_feedback/webhook.py)
+- [Setup](src/candidate_feedback/setup.py) → [Composio startup](src/candidate_feedback/composio/automation.py) → [Webhook](src/candidate_feedback/webhook.py)
 - [Workflow](src/candidate_feedback/workflow/graph.py) → [Nodes](src/candidate_feedback/workflow/nodes.py) → [Prompts](src/candidate_feedback/prompts/)
 - [Draft agent](src/candidate_feedback/google_workspace/agent.py) → [Tools](src/candidate_feedback/google_workspace/tools.py) → [Google operations](src/candidate_feedback/google_workspace/operations.py)
 

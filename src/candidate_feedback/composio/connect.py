@@ -80,7 +80,7 @@ async def session():
     auth = OAuthClientProvider(
         server_url=URL,
         client_metadata=OAuthClientMetadata(
-            client_name="Candidate Feedback - isolated test",
+            client_name="Candidate Feedback Agent",
             redirect_uris=[CALLBACK],
             token_endpoint_auth_method="none",
             grant_types=["authorization_code"],

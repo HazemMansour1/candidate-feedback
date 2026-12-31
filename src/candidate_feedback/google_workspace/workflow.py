@@ -29,9 +29,6 @@ async def run_google(
 
     if observer:
         observer.live = True
-        observer.trace_content = observer.trace_content and application.email.endswith(
-            "@example.com"
-        )
 
     async def draft_agent(state, runtime):
         context = runtime.context

@@ -49,8 +49,8 @@ def check_environment(settings: Settings) -> None:
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
-    trial = commands.add_parser("composio", help="Run the isolated Composio tracker")
-    actions = trial.add_subparsers(dest="action", required=True)
+    automation = commands.add_parser("composio", help="Manage the Composio connection")
+    actions = automation.add_subparsers(dest="action", required=True)
     pairing = actions.add_parser("setup", help="Pair a private hiring tracker template copy")
     pairing.add_argument("--account")
     pairing.add_argument("--tracker", help="URL or ID of your activated private copy")
@@ -61,7 +61,9 @@ def _parse_args() -> argparse.Namespace:
         "start", help="Run the Google Sheets webhook and Cloudflare tunnel"
     )
     launch.add_argument(
-        "--poll", action="store_true", help="Watch decisions directly without a tunnel"
+        "--poll",
+        action="store_true",
+        help="Watch decisions without a tunnel (direct Google OAuth only)",
     )
     wizard = commands.add_parser("setup", help="Set up models, Composio and the hiring tracker")
     wizard.add_argument("--google", action="store_true", help="Use Google Desktop OAuth directly")
@@ -192,17 +194,19 @@ def main() -> int:
                 return setup(account=args.account, tracker=args.tracker)
             return setup(google=args.google)
         if args.command in {"start", "composio"}:
-            from candidate_feedback.composio import trial
+            from candidate_feedback.composio import automation
 
             if args.command == "composio":
-                return trial.run(once=args.once)
+                return automation.run(once=args.once)
             settings = Settings()
-            if settings.composio_account or (not settings.spreadsheet_id and trial.CONFIG.exists()):
+            if settings.composio_account or (
+                not settings.spreadsheet_id and automation.CONFIG.exists()
+            ):
                 if args.poll:
                     raise ValueError(
                         "Composio uses the edit trigger. Run candidate-feedback start."
                     )
-                return trial.run()
+                return automation.run()
             from candidate_feedback.start import start
 
             return start(poll=args.poll)

@@ -16,6 +16,8 @@ without contacting the configured services.
 | `FEEDBACK_SPREADSHEET_ID` | Empty | Private spreadsheet selected in setup. The tracker tab must be named `Applications` |
 | `FEEDBACK_COMPOSIO_ACCOUNT` | Empty | Google address verified by the Composio wizard for both services |
 | `FEEDBACK_GOOGLE_PROFILE` | Empty | Wizard-generated identifier for this setup's OS credentials |
+| `FEEDBACK_LIVE_LANGFUSE` | false | Trace workflows in local Langfuse |
+| `FEEDBACK_LIVE_TRACE_CONTENT` | false | Include redacted notes, removed remarks and drafts for all applications when tracing is enabled |
 
 ## Environment choices
 
@@ -42,9 +44,9 @@ FEEDBACK_GENERATE_PROVIDER=gemini
 FEEDBACK_REVISE_PROVIDER=gemini
 ```
 
-**Privacy.** Use fictional inputs for cloud tests. Gemini receives the input
-of each selected step. The sanitizer receives raw notes, so keep it local for
-private interviews. Writing uses the role and sanitized evidence. Review adds
+Composio processes tracker and Gmail draft data. Gemini receives the input
+of each selected step. Keep personal and confidential data out of [unpaid Gemini services](https://ai.google.dev/gemini-api/terms#unpaid-services).
+The sanitizer receives raw notes. Choose Qwen for local model processing. Writing uses the role and sanitized evidence. Review adds
 the email and revision adds the review instructions. Python adds the greeting and signature locally.
 Free text in the notes can still contain identifying details. The agent sees only tool definitions and
 status results. Its local model remains `qwen3:8b`. Each provider uses the

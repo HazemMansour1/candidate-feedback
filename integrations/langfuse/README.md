@@ -18,8 +18,8 @@ uv run --no-sync python integrations/langfuse/local.py password
 
 ## Trace Google Sheets and Gmail
 
-Enable Langfuse in the setup wizard and run the install command it prints.
-With Docker running, start the workflow and [test one rejection](../../README.md#5-test-one-rejection).
+Enable Langfuse in the setup wizard.
+With Docker running, start the workflow and [review a draft](../../README.md#4-review-a-draft).
 Open **Candidate Feedback** and look for the latest `candidate-feedback` trace.
 Expand `draft_agent` to inspect each tool call. A result of `needs_review`
 means you should check Gmail and Sheets before another attempt.
@@ -48,13 +48,14 @@ Skipped rows have no scores. Neutral templates and failures only count toward
 completion. Approval measures the evaluator's verdict, not independent review
 of the email. Older traces are unchanged.
 
-## Inspect fictional notes and drafts
+## Inspect notes and drafts
 
-For fictional Google Sheets rows ending in `@example.com`, set
-`FEEDBACK_LIVE_TRACE_CONTENT=true` in your private `.env` and restart the app.
-The trace pairs the original notes with the final email. Names, IDs and email
-addresses are masked, but free text can still identify someone. Keep content
-tracing off for real applications. Detailed traces persist in Docker volumes.
+Enable detailed traces in the wizard or set both `FEEDBACK_LIVE_LANGFUSE=true`
+and `FEEDBACK_LIVE_TRACE_CONTENT=true` in `.env` and restart the app.
+This applies to all email domains. Each trace shows interview notes, removed
+remarks, drafts and revisions. The app masks recognized first names,
+application IDs and email addresses. Traces persist in local Docker volumes.
+Set `FEEDBACK_LIVE_TRACE_CONTENT=false` to keep only workflow metrics and timings.
 
 | Step | What to inspect |
 | --- | --- |

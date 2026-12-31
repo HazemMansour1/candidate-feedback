@@ -52,7 +52,7 @@ def _check(settings, *, poll=False):
     return exe
 
 
-def _tracing():
+def _tracing(*, trace_content):
     from candidate_feedback.observability.tracing import local_tracing
 
     def healthy():
@@ -83,7 +83,13 @@ def _tracing():
     with local_tracing(True) as client:
         if not client.auth_check():
             raise RuntimeError("Check your local Langfuse credentials.")
-    print("Langfuse connected. Docker stays available for trace review.", flush=True)
+    if trace_content:
+        print(
+            "Langfuse connected. Recording redacted notes and drafts for all applications.",
+            flush=True,
+        )
+    else:
+        print("Langfuse connected. Recording workflow metrics only.", flush=True)
 
 
 def _record(url, token):
@@ -349,7 +355,7 @@ def start(*, poll=False):
                 "Set up WEBHOOK_TOKEN first. See integrations/google_sheets/README.md."
             )
         if settings.live_langfuse:
-            _tracing()
+            _tracing(trace_content=settings.live_trace_content)
         if poll:
             asyncio.run(_publish(settings.spreadsheet_id, OFFLINE, token))
             asyncio.run(_poll(settings.spreadsheet_id))

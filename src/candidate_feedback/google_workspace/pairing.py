@@ -31,6 +31,19 @@ def saved_key(vault, tracker):
     return key
 
 
+def prompt_activation():
+    """Explain the separate Apps Script consent screen before the user opens it."""
+    print("In Sheets, choose Candidate Feedback > Activate Automation.")
+    print("Google may warn that it hasn't verified the script in your copy.")
+    print("Check Extensions > Apps Script against integrations/google_sheets/Code.gs.")
+    print("If the code matches and you trust it, choose Advanced > Go to [project name] (unsafe).")
+    print("Review access to this spreadsheet, the edit trigger and external requests.")
+    print(
+        "The script sends the application ID and decisions to your webhook. It has no Gmail access."
+    )
+    input("Choose Allow if you agree. Keep the pairing key open and press Enter here. ")
+
+
 def pair_tracker(tracker, marker, *, interactive):
     if not marker:
         return  # Legacy tracker

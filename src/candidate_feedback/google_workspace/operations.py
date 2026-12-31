@@ -45,8 +45,6 @@ async def read_application(sheets, spreadsheet_id: str, row: int) -> Application
     if len(rows) != 1 or len(rows[0]) not in (7, 8):
         raise ValueError("Incomplete application row")
     values = rows[0]
-    if isinstance(sheets, ComposioWorkspace) and not str(values[2]).endswith("@example.com"):
-        raise ValueError("Use only fictional example.com addresses in the Composio trial")
     return Application(
         source="sheets",
         tracker_id=spreadsheet_id,

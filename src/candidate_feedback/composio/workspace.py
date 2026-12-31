@@ -1,4 +1,4 @@
-"""Translate the demo's Sheets and Gmail operations to scoped Composio tools."""
+"""Translate Sheets and Gmail operations to scoped Composio tools."""
 
 import re
 from dataclasses import dataclass
@@ -20,7 +20,7 @@ class ComposioWorkspace:
 
     async def read(self, tracker, cells, *, formulas=False):
         if tracker != self.sheet:
-            raise ValueError("Unexpected test tracker")
+            raise ValueError("Unexpected tracker")
         data = await execute(
             self.client,
             self.accounts,
@@ -43,8 +43,8 @@ class ComposioWorkspace:
         )
 
     async def create(self, application: Application, draft: EmailDraft) -> DraftReceipt:
-        if application.tracker_id != self.sheet or not application.email.endswith("@example.com"):
-            raise ValueError("Only fictional example.com recipients are allowed")
+        if application.tracker_id != self.sheet:
+            raise ValueError("Unexpected tracker")
         # Keep the claim even on timeout. Gmail may have created the draft already.
         claims = Path("runs/composio-claims")
         claims.mkdir(exist_ok=True, parents=True)

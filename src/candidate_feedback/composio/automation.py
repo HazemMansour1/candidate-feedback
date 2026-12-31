@@ -17,6 +17,7 @@ from candidate_feedback.google_workspace.pairing import (
     TEMPLATE_ID,
     key_account,
     pair_tracker,
+    prompt_activation,
 )
 from candidate_feedback.google_workspace.workflow import run_google
 from candidate_feedback.observability.tracing import WorkflowTrace, local_tracing
@@ -63,8 +64,7 @@ async def check_tracker(ws, *, interactive=False):
         raise ValueError("Use the hiring tracker template and activate automation.")
     marker = headers[0][10]
     if interactive and marker == "CF1:inactive":
-        print("In your copy, select Candidate Feedback > Activate Automation.")
-        input("Review access, keep the pairing key visible and press Enter here. ")
+        prompt_activation()
         rows = await ws.read(ws.sheet, "K1")
         marker = rows[0][0] if rows and rows[0] and rows[0][0] else "CF1:inactive"
     pair_tracker(ws.sheet, marker, interactive=interactive)
@@ -127,7 +127,7 @@ def start(once):
     if settings.composio_account:
         data = tracker_data(settings.composio_account, settings.spreadsheet_id)
     elif not settings.spreadsheet_id and CONFIG.exists():
-        # Existing paired trials predate the unified wizard.
+        # Older installations predate the unified wizard.
         data = json.loads(CONFIG.read_text())
     else:
         raise RuntimeError("Run uv run candidate-feedback setup first.")
@@ -142,7 +142,7 @@ def start(once):
         raise RuntimeError("Install cloudflared and add it to PATH.")
     check_models(settings)
     if settings.live_langfuse:
-        _tracing()
+        _tracing(trace_content=settings.live_trace_content)
     provider = ModelProvider(settings)
     done = threading.Event()
 
@@ -190,6 +190,6 @@ def run(*, once=False):
         while isinstance(exc, ExceptionGroup):
             exc = exc.exceptions[0]
         message = str(exc) if type(exc) in (ValueError, RuntimeError) else type(exc).__name__
-        print(f"Stopped. {message} Check the test sheet and Gmail before retrying.")
+        print(f"Stopped. {message} Check the tracker and Gmail before retrying.")
         return 1
     return 0

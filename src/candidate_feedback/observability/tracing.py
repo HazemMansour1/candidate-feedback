@@ -1,4 +1,4 @@
-"""Local workflow timing and optional, selected fictional content."""
+"""Local workflow timing and optional, redacted workflow content."""
 
 import json
 import os
@@ -118,9 +118,10 @@ class WorkflowTrace(BaseCallbackHandler):
         if not isinstance(value, str):
             return value
         row = self.context.application
+        value = re.sub(re.escape(row.email), "[Email]", value, flags=re.I)
         value = re.sub(r"[\w.+-]+@[\w.-]+\.\w+", "[Email]", value)
         for token in (row.first_name, row.application_id):
-            value = re.sub(rf"\b{re.escape(token)}\b", "[Candidate]", value, flags=re.I)
+            value = re.sub(rf"(?<!\w){re.escape(token)}(?!\w)", "[Candidate]", value, flags=re.I)
         return value
 
     def _content(self, name, span, data):
@@ -244,7 +245,7 @@ class WorkflowTrace(BaseCallbackHandler):
 
 @contextmanager
 def trace_generation(name, model, parameters, messages):
-    """Record one model call, with optional redacted fictional content and no credentials."""
+    """Record one model call, with optional redacted content and no credentials."""
     callbacks = ensure_config().get("callbacks")
     for observer in getattr(callbacks, "handlers", ()):
         if isinstance(observer, WorkflowTrace) and callbacks.parent_run_id in observer.spans:

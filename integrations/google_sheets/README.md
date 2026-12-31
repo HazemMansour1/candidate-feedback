@@ -2,41 +2,16 @@
 
 ## Connect your account
 
-1. [Follow the Google credentials guide with screenshots](../../docs/google-credentials.md)
-   through step 4 to download your Desktop OAuth JSON. Use the same account throughout.
-2. [Make a private copy of the template](https://docs.google.com/spreadsheets/d/1Ad-xTmuhgAOqgmBgk7bYp2d2LihW7paqYV-Bxe-Kuek/copy).
-   It includes five fictional applicants and a bound script. Reload if the menu is missing.
-   Keep the copy private. Editors can change the script and access its secrets.
-3. Run `uv run candidate-feedback setup`, choose your model providers and enter
-   your private spreadsheet URL or ID.
-4. Enter the path to your Desktop OAuth JSON and sign in with your account.
-   Setup always creates a fresh login profile. For an existing installation,
-   use `uv run --extra cloud candidate-feedback google-auth --login` to refresh access.
-5. When prompted, select **Candidate Feedback → Activate Automation** in your copy.
-   Approve the script using the tracker account. This installs one edit trigger.
-   Keep the dialog open, press Enter in the terminal and paste the key at the hidden prompt.
-   The key is shown once and stored in Script Properties and your OS credential store.
-6. Finish setup and install the dependencies printed by the wizard. Install
-   [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) on PATH.
-   Run `uv run --no-sync candidate-feedback start`, then select **Candidate Feedback → Check Connection**.
+1. Follow the [setup wizard](../../README.md#how-to-run) to make a private tracker copy. Connect only Gmail and Google Sheets through Composio with the same Google account. Leave unrelated permissions unchecked.
+2. Choose **Candidate Feedback → Activate Automation** in your copy. Reload if the menu is missing. If Google shows an unverified app warning, [review the script and permissions](../../README.md#2-activate-automation) before proceeding.
+3. Keep the key dialog open, press Enter in the terminal and paste the key at the hidden prompt. The key is shown once and stored in Script Properties and your OS credential store.
+4. Save your settings, run `uv run candidate-feedback start`, wait for **Ready** and choose **Candidate Feedback → Check Connection**.
 
-Keep J1 (signed tunnel address) and K1 (tracker-specific verification value) intact.
-To replace a lost key, stop the CLI, choose **Disable Automation** with the same
-account, then run setup and activate again. Use one account and one running instance per copy.
+Keep your copy private. Editors can change the script and access its secrets.
+Use one account and one running instance per copy. Keep J1 (signed tunnel address) and K1 (verification value) intact.
+To replace a lost key, stop the app, choose **Disable Automation** with the original account, then run setup and activate again. Rotating the key disconnects the previous installation.
 
-If you see 403, check that the client belongs to your project and the account is
-authorized. Press **Esc** or **Q** in the terminal to retry or exit.
-When setting up again with a previously paired copy, stop the old workflow and
-disable and reactivate automation if you no longer have the pairing key.
-Rotating the key disconnects the previous installation.
-
-The wizard stores a copy of the client in your user configuration directory
-and the refresh token and pairing key in your OS credential store. These persist separately
-even if verification fails or you cancel the final save. The wizard lists Gmail tools and reads only
-`Applications!A1:H1` and `Applications!K1`. It saves `.env` after these checks succeed. No draft is
-created. After verification, choose tracing preferences and confirm saving.
-To check again, run `uv run --extra cloud candidate-feedback google-auth
---tracker YOUR_SHEET_ID`. Add `--login` to sign in again.
+If you use `setup --google`, follow the [direct Google OAuth guide](../../docs/google-credentials.md).
 
 ## Automatic trigger
 
@@ -80,7 +55,7 @@ Skip these steps for template copies. Leave K1 blank for manual trackers.
 
 ### Each session
 
-Run `uv run --no-sync candidate-feedback start`. If tracing is enabled, Docker must be
+Run `uv run candidate-feedback start`. If tracing is enabled, Docker must be
 running. The launcher starts the local Langfuse stack if needed and leaves
 it available for review. Stop it with `uv run python integrations/langfuse/local.py stop`.
 
@@ -91,8 +66,8 @@ the event. Keep the machine clock accurate. The receiver accepts signed
 events up to 4 KiB and within five minutes of its clock. It ignores a repeated
 signature during that window while running. Older scripts that send the token
 directly must be updated to [Code.gs](Code.gs).
-The CLI cannot confirm installation of the trigger. Test one fictional row
-after the first setup. There is no automatic replay of edits while offline.
+Use **Candidate Feedback > Check Connection** to verify the trigger and webhook.
+Edits made while offline are not replayed.
 
 Press Ctrl+C to mark J1 offline, stop the tunnel, and let accepted requests
 finish. A new start replaces the old signed address.

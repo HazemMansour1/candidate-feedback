@@ -1,7 +1,6 @@
 # Google credentials for Candidate Feedback
 
-You need one **Desktop OAuth JSON file** to connect the wizard to Google Sheets
-and Gmail. Use a test account and fictional candidates.
+Only direct Google OAuth requires a **Desktop OAuth JSON file**. For the default Composio connection, skip this guide and [run the setup wizard](../README.md#how-to-run).
 
 **Already at “Path to the downloaded JSON”?** Leave the terminal open.
 Complete steps 1–4 in your browser, then return to that prompt.
@@ -58,10 +57,10 @@ Choose **Desktop app** and enter a name such as **Candidate Feedback CLI**.
 If setup is already open, stay in that session. Otherwise run this from the cloned folder.
 
 ```sh
-uv run candidate-feedback setup
+uv run candidate-feedback setup --google
 ```
 
-- **Your spreadsheet URL or ID** — [Make a private copy of the tracker](https://docs.google.com/spreadsheets/d/1Ad-xTmuhgAOqgmBgk7bYp2d2LihW7paqYV-Bxe-Kuek/copy)
+- **Your copy's spreadsheet URL or ID** — [Make a private copy of the tracker](https://docs.google.com/spreadsheets/d/1Ad-xTmuhgAOqgmBgk7bYp2d2LihW7paqYV-Bxe-Kuek/copy)
   with your test account. Paste the URL of your copy.
 - **Path to the downloaded JSON** — Paste the file path, for example
   `C:\Users\Alex\Downloads\client_secret_example.json` or
@@ -72,8 +71,7 @@ uv run candidate-feedback setup
   in your copy. Review the script permissions. Keep the key dialog open, press
   Enter in the terminal and paste the key at the hidden prompt.
 
-Look for **Sheets and Gmail verified**. Confirm saving, install the dependencies
-printed by the wizard and [start the workflow](../integrations/google_sheets/README.md#each-session).
+Look for **Sheets and Gmail verified**. Confirm saving and [start the workflow](../integrations/google_sheets/README.md#each-session).
 Setup itself creates no drafts.
 
 ## If you're stuck

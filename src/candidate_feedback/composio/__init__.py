@@ -1,1 +1,1 @@
-"""Isolated Composio MCP trial with a fictional hiring tracker."""
+"""Connect the hiring tracker and Gmail drafts through Composio MCP."""

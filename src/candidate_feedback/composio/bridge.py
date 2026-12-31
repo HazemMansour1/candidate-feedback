@@ -12,7 +12,9 @@ TOOLS = [
     "GMAIL_GET_DRAFT",
 ]
 APPS = {"gmail": "Gmail", "googlesheets": "Google Sheets"}
-ALIAS = "feedback-try"
+ALIAS = "candidate-feedback"
+# Keep connections authorized before Composio became the default.
+ALIASES = (ALIAS, "feedback-try")
 
 
 async def call(client, name, **kwargs):
@@ -36,7 +38,7 @@ async def connections(client, email, *, display=False):
         linked = {}
         for account in result["data"]["results"][app]["accounts"]:
             alias = account.get("alias") or ""
-            if alias != ALIAS and not alias.startswith(ALIAS + "-"):
+            if not any(alias == name or alias.startswith(name + "-") for name in ALIASES):
                 continue
             address = (account.get("user_info") or {}).get("email")
             if account["status"] == "active" and address and account.get("id"):
@@ -80,7 +82,7 @@ async def authorize(client, missing, email):
 
 async def execute(client, selected, slug, **kwargs):
     if slug not in TOOLS:
-        raise RuntimeError("Tool outside demo allowlist")
+        raise RuntimeError("Tool outside the draft workflow allowlist")
     tool = {
         "tool_slug": slug,
         "account": selected[slug.split("_")[0].lower()],
