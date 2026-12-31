@@ -105,69 +105,6 @@ The agent checks for duplicates by **application ID** in Sheets. It reads the Gm
 
 This guide uses **Gemini** with no local model download. You can also [use Qwen or mix providers](docs/configuration.md#choose-a-provider).
 
-<details>
-<summary><strong>Set up with an AI assistant</strong> · Copy the prompt</summary>
-
-Paste this into a coding agent or chat assistant. It will guide you one step at a time. Use your own terminal for sign-in and private inputs.
-
-```text
-Set up Candidate Feedback Agent with me, using Gemini. Start now with
-the first unfinished step. Our goal is to open one correct, unsent Gmail
-draft from a fictional rejection in Google Sheets.
-
-If you can run commands on my computer, do the non-interactive work and
-verify it. If you're in a remote workspace or chat only, ask my OS and
-shell, then guide me locally. Give me one manual action at a time, the
-exact command or link and the expected result. Wait for my answer.
-
-I handle private inputs and permissions. Never request secrets in chat,
-inspect .env or credential files, edit source code or send email.
-
-1. Local check
-Check git --version, uv --version and cloudflared --version. Help install
-missing tools from official sources. Use my checkout or run:
-git clone https://github.com/HazemMansour1/candidate-feedback.git
-cd candidate-feedback
-
-Stay in the project root. If .env exists, ask before reconfiguring.
-For a fresh install, run both commands. Verify the LangGraph and SQLite
-checks pass before we spend time setting up Google.
-uv sync --locked --extra cloud
-uv run --no-sync candidate-feedback check
-
-2. Google setup
-Walk me through steps 1–4 of this guide with one Google test account:
-https://github.com/HazemMansour1/candidate-feedback/blob/main/docs/google-credentials.md
-If you can't open it, have me follow the screenshots. Verify Gmail and
-Sheets APIs, both MCP APIs, OAuth consent, test user and Desktop client
-with the AI agent option. Keep the JSON outside the repo.
-Help me copy this tracker privately and get a Gemini key:
-https://docs.google.com/spreadsheets/d/1Ad-xTmuhgAOqgmBgk7bYp2d2LihW7paqYV-Bxe-Kuek/copy
-https://aistudio.google.com/apikey
-
-3. Pairing
-Have me run this in my own interactive terminal in the project root:
-uv run --no-sync candidate-feedback setup
-Guide me through Gemini, API key, my copy's URL, JSON path and login.
-When prompted, select Candidate Feedback → Activate Automation in Sheets.
-Keep the key visible, press Enter in the terminal and paste the key only
-at the hidden prompt. Skip Langfuse, check the API key and save.
-Wait for “Saved .env”. Step 1 already installed the cloud packages.
-
-4. Live check
-Have me start one instance and leave the terminal open:
-uv run --no-sync candidate-feedback start
-Wait for “Ready for rejection events”. In Sheets, confirm that
-Candidate Feedback → Check Connection reports an active trigger.
-Gemini receives the notes and uses quota. Pick a fictional Applications
-row with G “Not started”, H empty and E not yet Rejected. Change only
-E to Rejected. Verify G becomes “Draft created” and H “Open draft”
-opens the right unsent email in Gmail.
-
-If blocked, diagnose from a redacted error. Check Sheets and Gmail before
-retrying any edit. Report what passed and what remains unverified.
-Explain how to stop (Ctrl+C) and restart (start command only).
-```
 
 **If a check fails**
 
