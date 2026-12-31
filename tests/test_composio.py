@@ -10,36 +10,19 @@ from candidate_feedback.composio import bridge, trial, workspace
 from candidate_feedback.google_workspace import operations
 from candidate_feedback.schemas import EmailDraft
 
+ROW = [
+    "C01",
+    "Lobna",
+    "lobna.demo@example.com",
+    "QA Engineer",
+    "Interviewing",
+    "Good software fundamentals.",
+    "Not started",
+]
+
 
 def demo():
-    return workspace.ComposioWorkspace(None, {}, "owner@example.com", "test", "Sheet1")
-
-
-def test_only_new_transitions_by_id(monkeypatch):
-    ws = demo()
-    header = trial.HEADERS[:5]
-    first, second, third = [r[:5] for r in trial.ROWS[:3]]
-    first[4] = "Rejected"
-    ws.read = AsyncMock(
-        side_effect=[
-            [header, first, second],
-            [header, second, first, [*third[:4], "Rejected"]],
-            [header, first, [*second[:4], "Rejected"]],
-        ]
-    )
-    monkeypatch.setattr(trial.asyncio, "sleep", AsyncMock())
-    run = AsyncMock(return_value={"outcome": "completed", "reason": "OK"})
-    monkeypatch.setattr(trial, "run_google", run)
-    asyncio.run(trial.watch(ws, None, None, once=True))
-    run.assert_awaited_once_with(
-        ws, ws, "test", second[0], None, previous_decision="Interviewing", observer=None
-    )
-
-
-def test_duplicate_id_stops_polling():
-    row = trial.ROWS[0][:5]
-    with pytest.raises(ValueError, match="Duplicate"):
-        trial.decisions([trial.HEADERS[:5], row, row])
+    return workspace.ComposioWorkspace(None, {}, "owner@example.com", "test", "Applications")
 
 
 def test_mismatched_accounts_cannot_run(monkeypatch):
@@ -72,7 +55,7 @@ def test_reject_wrong_tracker_and_non_demo_rows(monkeypatch):
     ws = demo()
     with pytest.raises(ValueError, match="tracker"):
         asyncio.run(ws.read("other", "A1"))
-    row = trial.ROWS[0].copy()
+    row = ROW.copy()
     row[2] = "person@example.org"
     ws.read = AsyncMock(side_effect=[[trial.HEADERS], [row]])
     with pytest.raises(ValueError, match="fictional"):
@@ -82,7 +65,7 @@ def test_reject_wrong_tracker_and_non_demo_rows(monkeypatch):
 def test_uncertain_write_is_not_retried(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     ws = demo()
-    row = trial.ROWS[0].copy()
+    row = ROW.copy()
     row[4] = "Rejected"
     ws.read = AsyncMock(side_effect=[[trial.HEADERS], [row], [[row[0]]], [trial.HEADERS], [row]])
     app = asyncio.run(operations.read_application(ws, "test", 2))
@@ -127,3 +110,117 @@ def test_read_back_and_link(monkeypatch, labels, headers):
     ws.write.assert_awaited_once_with(
         "G2:H2", [["Draft created", f'=HYPERLINK("{saved.view_url}","Open draft")']], formula=True
     )
+
+
+def test_only_private_template_copies():
+    assert (
+        trial.tracker_id("https://docs.google.com/spreadsheets/d/abcdef12345/edit") == "abcdef12345"
+    )
+    with pytest.raises(ValueError):
+        trial.tracker_id(trial.TEMPLATE_ID)
+
+
+def test_composio_publishes_and_clears_only_its_own_signed_route(monkeypatch):
+    from contextlib import nullcontext
+
+    from candidate_feedback.start import OFFLINE, _record
+
+    ws = demo()
+    url = "https://demo.trycloudflare.com/webhooks/rejection"
+    record = _record(url, "secret")
+    head = [[*operations.HEADERS, "", OFFLINE, "CF1:marker"]]
+    ws.read = AsyncMock(
+        side_effect=[
+            head,
+            [[OFFLINE]],
+            [[record]],
+            head,
+            [["newer"]],
+            head,
+            [[record]],
+            [[OFFLINE]],
+        ]
+    )
+    ws.write = AsyncMock()
+    monkeypatch.setattr(trial, "workspace", lambda data: nullcontext(ws))
+    monkeypatch.setattr(trial, "pair_tracker", lambda *a, **kw: None)
+    asyncio.run(trial.publish({}, record, "secret"))
+    asyncio.run(trial.publish({}, record, "secret", stop=True))
+    asyncio.run(trial.publish({}, record, "secret", stop=True))
+    assert [c.args for c in ws.write.await_args_list] == [("J1", [[record]]), ("J1", [[OFFLINE]])]
+
+
+def test_inactive_tracker_cannot_publish(monkeypatch):
+    from contextlib import nullcontext
+
+    ws = demo()
+    ws.read = AsyncMock(return_value=[[*operations.HEADERS, "", "", "CF1:inactive"]])
+    ws.write = AsyncMock()
+    monkeypatch.setattr(trial, "workspace", lambda data: nullcontext(ws))
+    with pytest.raises(ValueError, match="Activate Automation"):
+        asyncio.run(trial.publish({}, "address", "token"))
+    ws.write.assert_not_awaited()
+
+
+def test_composio_signed_webhook_runs_once(monkeypatch, tmp_path):
+    import json
+    import time
+    from contextlib import contextmanager, nullcontext
+    from unittest.mock import Mock
+
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from candidate_feedback import webhook
+
+    cfg = tmp_path / "config.json"
+    data = {"address": "owner@example.com", "sheet": "tracker123456", "tab": "Applications"}
+    cfg.write_text(json.dumps(data))
+    monkeypatch.setattr(trial, "CONFIG", cfg)
+    vault = Mock()
+    token = "example-token-" * 3
+    vault.get_password.return_value = token
+    monkeypatch.setattr(trial, "credential_store", lambda: vault)
+    monkeypatch.setattr(webhook, "credential_store", lambda: vault)
+    monkeypatch.setattr(trial.shutil, "which", lambda exe: "cloudflared")
+    monkeypatch.setattr(trial, "Settings", lambda: SimpleNamespace(live_langfuse=False))
+    provider = object()
+    monkeypatch.setattr(trial, "ModelProvider", lambda settings: provider)
+    monkeypatch.setattr(trial, "check_models", lambda settings: None)
+    run = AsyncMock(return_value={"outcome": "completed"})
+    monkeypatch.setattr(trial, "process", run)
+    monkeypatch.setattr(webhook, "run_live", AsyncMock())
+
+    @contextmanager
+    def server(app, *, port):
+        assert port == trial.PORT
+        with TestClient(app) as client:
+            body = json.dumps(
+                {
+                    "application_id": "C03",
+                    "previous_decision": "Interviewing",
+                    "decision": "Rejected",
+                }
+            ).encode()
+            path = "/webhooks/rejection"
+            assert client.post(path, content=body).status_code == 401
+            run.assert_not_awaited()
+            stamp = str(int(time.time()))
+            signature = webhook.sign(token, f"event:{stamp}:".encode() + body)
+            headers = {"Authorization": f"Feedback {stamp}.{signature}"}
+            assert client.post(path, content=body, headers=headers).json()["status"] == "accepted"
+            assert client.post(path, content=body, headers=headers).json()["status"] == "duplicate"
+            yield Mock(), app.state.instance
+
+    monkeypatch.setattr(trial, "_server", server)
+    monkeypatch.setattr(
+        trial,
+        "_tunnel",
+        lambda *a, **kw: nullcontext((Mock(), "https://test.trycloudflare.com/webhooks/rejection")),
+    )
+    monkeypatch.setattr(trial, "publish", AsyncMock())
+    trial.start(True)
+    run.assert_awaited_once_with(data, "C03", "Interviewing", provider)
+    webhook.run_live.assert_not_awaited()
+    assert trial.publish.await_count == 2
+    assert trial.publish.await_args.kwargs == {"stop": True}

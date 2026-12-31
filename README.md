@@ -103,6 +103,8 @@ The agent checks for duplicates by **application ID** in Sheets. It reads the Gm
 
 ## How to run
 
+**Testing the Composio branch?** Follow the [Composio setup guide](COMPOSIO.md) for the same tracker and edit trigger with managed Google sign-in. The steps below use Google’s own MCP servers.
+
 This guide uses **Gemini** with no local model download. You can also [use Qwen or mix providers](docs/configuration.md#choose-a-provider).
 
 

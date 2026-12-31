@@ -62,8 +62,11 @@ async def _signed_event(request: Request, secret: str) -> tuple[RejectionEvent, 
     return event, signature, int(stamp) + MAX_SKEW
 
 
-def create_app() -> FastAPI:
-    spreadsheet_id = Settings().spreadsheet_id
+def create_app(*, spreadsheet_id: str | None = None, handler=None) -> FastAPI:
+    if spreadsheet_id is None:
+        spreadsheet_id = Settings().spreadsheet_id
+    if handler is None:
+        handler = run_live
     if not spreadsheet_id:
         raise RuntimeError("Set FEEDBACK_SPREADSHEET_ID before starting the webhook.")
     secret = saved_key(credential_store(), spreadsheet_id)
@@ -88,7 +91,7 @@ def create_app() -> FastAPI:
         key = event.application_id
         try:
             async with worker:
-                result = await run_live(
+                result = await handler(
                     spreadsheet_id, key, previous_decision=event.previous_decision
                 )
             if result["outcome"] not in {"completed", "skip"}:

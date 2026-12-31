@@ -51,7 +51,9 @@ def _parse_args() -> argparse.Namespace:
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
     trial = commands.add_parser("composio", help="Run the isolated Composio tracker")
     actions = trial.add_subparsers(dest="action", required=True)
-    actions.add_parser("setup").add_argument("--account", required=True)
+    pairing = actions.add_parser("setup", help="Pair a private hiring tracker template copy")
+    pairing.add_argument("--account", required=True)
+    pairing.add_argument("--tracker", help="URL or ID of your activated private copy")
     actions.add_parser("start").add_argument(
         "--once", action="store_true", help="Stop after handling the first new rejection"
     )

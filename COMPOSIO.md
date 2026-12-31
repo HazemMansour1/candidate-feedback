@@ -1,24 +1,30 @@
 # Composio trial
 
-Use this branch in its own folder. The trial runs the existing LangGraph workflow with real Google Sheets and Gmail through Composio MCP. It creates unsent drafts only. Use a dedicated account and fictional notes with `@example.com` recipients.
+The Composio branch uses the same formatted hiring tracker and Apps Script trigger as the regular Google workflow. The agent creates unsent Gmail drafts only. Use a dedicated test account and fictional notes with `@example.com` recipients.
 
-## Run an already paired tracker
+## Run a paired tracker
 
 ```powershell
 uv run --no-sync candidate-feedback composio start
 ```
 
-1. Wait for **Ready** and open the tracker URL printed in the terminal.
-2. Change **Interviewing** to **Rejected** in column E for a fresh row. Leave the terminal running.
-3. The watcher checks for new decisions every 15 seconds. After generation and evaluation, look for **Draft created** and **Open draft** in columns G and H. Open the Langfuse URL printed for the run if tracing is enabled.
+1. Wait for **Ready**. Open the tracker URL printed by the command.
+2. On **Applications**, change one fresh candidate’s decision from **Interviewing** to **Rejected** using the dropdown in column E. Look for **Feedback request queued**.
+3. Once the workflow finishes, use **Open draft** in column H to review the unsent email. If tracing is enabled, the terminal also prints a Langfuse link.
 
-Use `--once` to stop after one change, or Ctrl+C to finish. The watcher ignores rows already rejected at startup and edits made while stopped. Polls use Composio tool calls. Stop the watcher when you're done.
+Press Ctrl+C to stop or pass `--once` for a single test. Make edits while the app is ready. Edits made offline, bulk pastes and API changes are outside this trigger.
 
-## First run in a new folder
+## One-time setup
 
-1. Run `uv sync --locked --extra integrations --extra observability`. Configure model settings and your own key in an ignored local `.env` using `.env.example` as a reference.
-2. For local traces, start Docker and the project's local Langfuse installation. Set `FEEDBACK_LIVE_LANGFUSE=true` and `FEEDBACK_LIVE_TRACE_CONTENT=true` for this fictional data only.
-3. Run `uv run --no-sync candidate-feedback composio setup --account YOUR_GOOGLE_EMAIL`. Complete Composio sign-in if requested. Review the permissions and use the same Google account for both connections. Setup reuses matching trial connections and creates a separate five-row sheet. Repeating setup in the same folder reuses the tracker.
-4. Run the command above. This trial uses polling and requires no Google OAuth client JSON, Apps Script or Cloudflare tunnel.
+1. Install cloudflared and run `uv sync --locked --extra integrations --extra observability`. Configure the model and key in a local `.env` using `.env.example` as a reference. For fictional content traces, start local Langfuse and set `FEEDBACK_LIVE_LANGFUSE=true` and `FEEDBACK_LIVE_TRACE_CONTENT=true`.
+2. [Copy the hiring tracker template](https://docs.google.com/spreadsheets/d/1Ad-xTmuhgAOqgmBgk7bYp2d2LihW7paqYV-Bxe-Kuek/copy) using the account you want to connect. Keep the copy private. Select **Candidate Feedback → Activate Automation**. Review Google's permissions and keep the one-time pairing dialog open.
+3. Run `uv run --no-sync candidate-feedback composio setup --account YOUR_GOOGLE_EMAIL`. Enter the copy’s URL, complete any Composio sign-in prompts for that same Google account and paste the key into the hidden terminal prompt.
+4. Run the start command above. If migrating from the old plain tracker, use the new copy for edits. Setup preserves the rows in the copy and leaves your old file alone.
 
-Composio processes tracker and draft data. Cloud models receive content for their configured steps. The trial stores its local pairing in `runs/composio.json` and uses the OS credential store for Composio. If draft creation is interrupted, check Gmail and the sheet before proceeding. Local markers in `runs/composio-claims/` prevent a second creation attempt for the same sheet and application ID. Use a fresh fictional application ID for another test.
+## How it works
+
+Apps Script sends a signed event with the application ID and decisions through Cloudflare to FastAPI on port 8010. LangGraph reads the row through Composio, sanitizes the notes, generates and evaluates the email and runs the four restricted draft tools. The worker verifies the saved draft and its tracker link.
+
+Startup publishes the signed tunnel address to J1. Shutdown marks it offline. Keep J1 and K1 reserved. There are no periodic Composio reads while waiting for edits. Startup, shutdown and actual workflows use tool calls. Composio may reopen the browser to renew authorization.
+
+Composio processes tracker and draft data. Cloud models receive content for their configured steps. The OS credential store holds the pairing key and Composio credentials. The ignored file `runs/composio.json` selects the tracker. If a write is interrupted, check Gmail and Sheets before retrying. Local markers in `runs/composio-claims/` prevent duplicate creation attempts for an application ID in that tracker.

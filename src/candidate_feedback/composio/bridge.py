@@ -6,7 +6,6 @@ import webbrowser
 from urllib.parse import urlsplit
 
 TOOLS = [
-    "GOOGLESHEETS_CREATE_GOOGLE_SHEET1",
     "GOOGLESHEETS_VALUES_GET",
     "GOOGLESHEETS_VALUES_UPDATE",
     "GMAIL_CREATE_EMAIL_DRAFT",

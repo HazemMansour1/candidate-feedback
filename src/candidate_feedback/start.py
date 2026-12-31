@@ -90,6 +90,26 @@ def _record(url, token):
     return url + "|" + sign(token, ("tunnel:" + url).encode())
 
 
+async def publish_address(sheets, sheet_id, record, token, write, *, stop=False):
+    """Change only a blank, offline or correctly signed tunnel cell for this tracker."""
+
+    async def current():
+        rows = await _read_values(sheets, sheet_id, "J1")
+        return rows[0][0] if rows and rows[0] else ""
+
+    previous = await current()
+    if stop and previous != record:
+        return
+    if previous not in ("", OFFLINE):
+        url = str(previous).partition("|")[0]
+        if not re.fullmatch(HOST + "/webhooks/rejection", url) or previous != _record(url, token):
+            raise ValueError("Applications!J1 already contains unrelated data.")
+    value = OFFLINE if stop else record
+    await write(value)
+    if await current() != value:
+        raise RuntimeError("Tracker did not confirm the tunnel address.")
+
+
 async def _publish(sheet_id, record, token, *, stop=False):
     """Never replace unrelated settings or clear a newer session on exit."""
     try:
@@ -98,25 +118,14 @@ async def _publish(sheet_id, record, token, *, stop=False):
             mcp.connect(mcp.SERVERS["Sheets"], mcp.access_token()) as sheets,
         ):
 
-            async def current():
-                rows = await _read_values(sheets, sheet_id, "J1")
-                return rows[0][0] if rows and rows[0] else ""
+            async def write(value):
+                result = await sheets.call_tool(
+                    "update_values", {"spreadsheetId": sheet_id, "range": CELL, "values": [[value]]}
+                )
+                if result.isError:
+                    raise RuntimeError("Tracker address update failed")
 
-            previous = await current()
-            if stop and previous != record:
-                return
-            if previous not in ("", OFFLINE):
-                url = str(previous).partition("|")[0]
-                if not re.fullmatch(HOST + "/webhooks/rejection", url) or previous != _record(
-                    url, token
-                ):
-                    raise ValueError("Applications!J1 already contains unrelated data.")
-            value = OFFLINE if stop else record
-            result = await sheets.call_tool(
-                "update_values", {"spreadsheetId": sheet_id, "range": CELL, "values": [[value]]}
-            )
-            if result.isError or await current() != value:
-                raise RuntimeError("Tracker did not confirm the tunnel address.")
+            await publish_address(sheets, sheet_id, record, token, write, stop=stop)
     except Exception as exc:
         raise RuntimeError(
             "Cannot update Applications!J1. Check write access and reserved cell."
@@ -124,13 +133,14 @@ async def _publish(sheet_id, record, token, *, stop=False):
 
 
 @contextmanager
-def _server():
+def _server(app=None, *, port=8000):
     import uvicorn
 
     from candidate_feedback.webhook import create_app
 
-    app = create_app()
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=8000, access_log=False))
+    if app is None:
+        app = create_app()
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, access_log=False))
     worker = Thread(target=server.run)
     worker.start()
     try:
@@ -138,7 +148,7 @@ def _server():
             if server.started and worker.is_alive():
                 break
             if not worker.is_alive():
-                raise RuntimeError("Cannot start FastAPI. Check port 8000.")
+                raise RuntimeError(f"Cannot start FastAPI. Check port {port}.")
             time.sleep(0.1)
         else:
             raise RuntimeError("FastAPI startup timed out.")
@@ -149,9 +159,9 @@ def _server():
 
 
 @contextmanager
-def _quick_tunnel(exe):
+def _quick_tunnel(exe, origin=ORIGIN):
     """Own one cloudflared process until shutdown, cancellation or failure."""
-    command = [exe, "tunnel", "--no-autoupdate", "--url", ORIGIN]
+    command = [exe, "tunnel", "--no-autoupdate", "--url", origin]
     hosts = Queue()
 
     def drain(stream):
@@ -190,7 +200,7 @@ def _is_dns_error(exc):
     return False
 
 
-def _wait_for_route(process, hosts, instance):
+def _wait_for_route(process, hosts, instance, *, origin=ORIGIN):
     """Keep the issued hostname while Cloudflare publishes its DNS record."""
     host = None
     deadline = time.monotonic() + 90  # Time to obtain a URL from cloudflared.
@@ -239,20 +249,22 @@ def _wait_for_route(process, hosts, instance):
         next_check = min(check + ROUTE_INTERVAL, deadline)
         time.sleep(max(0, next_check - time.monotonic()))
 
-    raise RuntimeError(
-        f"Cloudflare startup timed out. Last check: {reason}. "
+    hint = (
         "For direct Sheets monitoring, run uv run --no-sync candidate-feedback start --poll."
+        if origin == ORIGIN
+        else "Retry uv run --no-sync candidate-feedback composio start."
     )
+    raise RuntimeError(f"Cloudflare startup timed out. Last check: {reason}. {hint}")
 
 
 @contextmanager
-def _tunnel(exe, instance):
+def _tunnel(exe, instance, *, origin=ORIGIN):
     print(
         "FastAPI ready. Checking one Cloudflare address every 10 seconds for up to 15 minutes.",
         flush=True,
     )
-    with _quick_tunnel(exe) as (process, hosts):
-        host = _wait_for_route(process, hosts, instance)
+    with _quick_tunnel(exe, origin) as (process, hosts):
+        host = _wait_for_route(process, hosts, instance, origin=origin)
         yield process, host + "/webhooks/rejection"
 
 

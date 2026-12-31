@@ -235,3 +235,15 @@ def test_poll_duplicate_ids(services, monkeypatch):
     monkeypatch.setattr(start, "_read_values", AsyncMock(side_effect=[[], rows]))
     with pytest.raises(RuntimeError, match="Duplicate"):
         asyncio.run(start._decisions("id"))
+
+
+def test_composio_timeout_does_not_suggest_google_polling(tunnels):
+    get, _ = tunnels
+    get.side_effect = dns_failure()
+    with (
+        pytest.raises(RuntimeError) as error,
+        start._tunnel("cloudflared", "ok", origin="http://127.0.0.1:8010"),
+    ):
+        pytest.fail("An unresolved route was accepted")
+    assert "composio start" in str(error.value)
+    assert "--poll" not in str(error.value)
