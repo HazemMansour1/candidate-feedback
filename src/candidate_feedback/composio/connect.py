@@ -60,7 +60,10 @@ async def session():
     async def receive(reader, writer):
         try:
             request = await asyncio.wait_for(reader.readline(), 5)
-            path = urlsplit(request.decode("ascii").split()[1])
+            parts = request.split()
+            if len(parts) != 3 or parts[0] != b"GET":
+                return
+            path = urlsplit(parts[1].decode("ascii"))
             if path.path != "/callback" or result is None or result.done():
                 writer.write(b"HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n")
                 return
@@ -71,6 +74,9 @@ async def session():
                 b"Connection: close\r\n\r\nComposio responded. Return to the terminal."
             )
             await writer.drain()
+        except (TimeoutError, ConnectionError, ValueError):
+            # Browsers can open an idle socket before the actual OAuth redirect.
+            return
         finally:
             writer.close()
 
