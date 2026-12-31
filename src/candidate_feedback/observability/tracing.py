@@ -58,6 +58,7 @@ class WorkflowTrace(BaseCallbackHandler):
         self.context: RunContext | None = None
         self.spans = {}
         self.root_id = None
+        self.trace_id = None
 
     def on_chain_start(
         self, serialized, inputs, *, run_id, parent_run_id=None, name=None, metadata=None, **kwargs
@@ -65,7 +66,9 @@ class WorkflowTrace(BaseCallbackHandler):
         if parent_run_id is None:
             self.root_id = run_id
             name = "candidate-feedback"
-            self.spans[run_id] = (name, self.client.start_observation(name=name))
+            root = self.client.start_observation(name=name)
+            self.trace_id = getattr(root, "trace_id", None)
+            self.spans[run_id] = (name, root)
         elif (
             parent_run_id == self.root_id
             and name

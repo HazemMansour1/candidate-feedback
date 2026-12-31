@@ -1,5 +1,6 @@
 """Google Workspace operations for an already connected MCP session."""
 
+from candidate_feedback.composio.workspace import ComposioWorkspace
 from candidate_feedback.schemas import Application, DraftReceipt, EmailDraft
 
 HEADERS = [
@@ -23,6 +24,8 @@ def valid_headers(rows: list) -> bool:
 
 
 async def _read_values(sheets, spreadsheet_id: str, range_name: str) -> list:
+    if isinstance(sheets, ComposioWorkspace):
+        return await sheets.read(spreadsheet_id, range_name)
     result = await sheets.call_tool(
         "get_values", {"spreadsheetId": spreadsheet_id, "range": "Applications!" + range_name}
     )
@@ -42,6 +45,8 @@ async def read_application(sheets, spreadsheet_id: str, row: int) -> Application
     if len(rows) != 1 or len(rows[0]) not in (7, 8):
         raise ValueError("Incomplete application row")
     values = rows[0]
+    if isinstance(sheets, ComposioWorkspace) and not str(values[2]).endswith("@example.com"):
+        raise ValueError("Use only fictional example.com addresses in the Composio trial")
     return Application(
         source="sheets",
         tracker_id=spreadsheet_id,
@@ -99,6 +104,8 @@ async def create_draft(sheets, gmail, application: Application, draft: EmailDraf
     require_eligible(application)
     if await check_existing_draft(sheets, application):
         raise ValueError("Draft already registered for this application")
+    if isinstance(gmail, ComposioWorkspace):
+        return await gmail.create(application, draft)
     response = await gmail.call_tool(
         "create_draft",
         {
@@ -117,13 +124,17 @@ async def create_draft(sheets, gmail, application: Application, draft: EmailDraf
 async def verify_draft(
     gmail, application: Application, draft: EmailDraft, receipt: DraftReceipt
 ) -> DraftReceipt:
-    result = await gmail.call_tool(
-        "get_draft", {"draftId": receipt.draft_id, "messageFormat": "PLAIN_TEXT"}
-    )
-    saved = result.structuredContent or {}
+    if isinstance(gmail, ComposioWorkspace):
+        saved = await gmail.get_draft(receipt.draft_id)
+    else:
+        result = await gmail.call_tool(
+            "get_draft", {"draftId": receipt.draft_id, "messageFormat": "PLAIN_TEXT"}
+        )
+        if result.isError:
+            raise RuntimeError("Gmail draft verification failed")
+        saved = result.structuredContent or {}
     if (
-        result.isError
-        or saved.get("id") != receipt.draft_id
+        saved.get("id") != receipt.draft_id
         or saved.get("toRecipients") != [application.email]
         or saved.get("ccRecipients")
         or saved.get("bccRecipients")
@@ -187,6 +198,18 @@ async def mark_created(
 ) -> Application:
     """Save the status and clickable link together, then verify the actual destination."""
     require_eligible(application)
+    if isinstance(sheets, ComposioWorkspace):
+        tracker = application.tracker_id
+        if await read_application(sheets, tracker, row) != application:
+            raise RuntimeError("Application changed before tracker update")
+        await sheets.register(row, receipt, DRAFT_LABEL)
+        saved = await read_application(sheets, tracker, row)
+        if saved != application.model_copy(
+            update={"feedback_status": "Draft created", "existing_draft_ref": DRAFT_LABEL}
+        ):
+            raise RuntimeError("Tracker verification failed")
+        return saved
+
     link = _draft_link(receipt)
     tracker = application.tracker_id
     tab_id, header = await _draft_cell(sheets, tracker, 1)

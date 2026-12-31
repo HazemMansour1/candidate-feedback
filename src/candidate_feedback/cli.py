@@ -49,6 +49,12 @@ def check_environment(settings: Settings) -> None:
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
+    trial = commands.add_parser("composio", help="Run the isolated Composio tracker")
+    actions = trial.add_subparsers(dest="action", required=True)
+    actions.add_parser("setup").add_argument("--account", required=True)
+    actions.add_parser("start").add_argument(
+        "--once", action="store_true", help="Stop after handling the first new rejection"
+    )
     launch = commands.add_parser(
         "start", help="Run the Google Sheets webhook and Cloudflare tunnel"
     )
@@ -176,6 +182,10 @@ def _examples(args: argparse.Namespace, settings: Settings) -> int:
 def main() -> int:
     args = _parse_args()
     try:
+        if args.command == "composio":
+            from candidate_feedback.composio.trial import run
+
+            return run(args)
         if args.command == "start":
             from candidate_feedback.start import start
 
