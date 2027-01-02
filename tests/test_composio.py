@@ -48,6 +48,38 @@ def test_mismatched_accounts_cannot_run(monkeypatch, alias):
         asyncio.run(bridge.verify(None, "owner@example.com"))
 
 
+@pytest.mark.parametrize("reverse", [True, False])
+def test_match_address_before_using_labels(monkeypatch, reverse):
+    def account(key, alias=None, email="Owner@example.com", status="active"):
+        return {"id": key, "alias": alias, "status": status, "user_info": {"email": email}}
+
+    gmail = [account("personal", "custom"), account("app", "candidate-feedback-123")]
+    sheets = [
+        account("other", "feedback-try", "other@example.com"),
+        account("expired", "candidate-feedback", status="expired"),
+        account("unknown", email=None),
+        account("sheet", "custom"),
+        account("sheet"),
+    ]
+    if reverse:
+        gmail.reverse()
+        sheets.reverse()
+    result = {"gmail": {"accounts": gmail}, "googlesheets": {"accounts": sheets}}
+    monkeypatch.setattr(
+        bridge, "call", AsyncMock(return_value={"successful": True, "data": {"results": result}})
+    )
+    assert asyncio.run(bridge.verify(None, "owner@example.com")) == {
+        "gmail": "app",
+        "googlesheets": "sheet",
+    }
+    sheets.append(account("another"))
+    with pytest.raises(RuntimeError, match="Multiple active Google Sheets"):
+        asyncio.run(bridge.verify(None, "owner@example.com"))
+    gmail.append(account("older", "feedback-try"))
+    with pytest.raises(RuntimeError, match="Multiple active Gmail"):
+        asyncio.run(bridge.verify(None, "owner@example.com"))
+
+
 def test_no_send_tool():
     with pytest.raises(RuntimeError, match="allowlist"):
         asyncio.run(bridge.execute(None, {}, "GMAIL_SEND_EMAIL"))

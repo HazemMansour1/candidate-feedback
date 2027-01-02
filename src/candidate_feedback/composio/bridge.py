@@ -34,17 +34,31 @@ async def connections(client, email, *, display=False):
     if not result.get("successful"):
         raise RuntimeError("Could not check Composio connections. Please retry.")
     selected = {}
+    target = email.strip().lower()
     for app, label in APPS.items():
-        linked = {}
+        matches = set()
+        preferred = set()
         for account in result["data"]["results"][app]["accounts"]:
-            alias = account.get("alias") or ""
-            if not any(alias == name or alias.startswith(name + "-") for name in ALIASES):
-                continue
             address = (account.get("user_info") or {}).get("email")
-            if account["status"] == "active" and address and account.get("id"):
-                linked[address.strip().lower()] = account["id"]
-        if email.lower() in linked:
-            selected[app] = linked[email.lower()]
+            account_id = account.get("id")
+            if account.get("status") != "active" or not account_id:
+                continue
+            if not address or address.strip().lower() != target:
+                continue
+            matches.add(account_id)
+            alias = account.get("alias") or ""
+            if any(alias == name or alias.startswith(name + "-") for name in ALIASES):
+                preferred.add(account_id)
+
+        # A wizard label breaks ties only after the Google address matches.
+        choices = preferred or matches
+        if len(choices) > 1:
+            raise RuntimeError(
+                f"Multiple active {label} connections match {email}. "
+                "Review duplicate connections in Composio and retry."
+            )
+        if choices:
+            selected[app] = next(iter(choices))
             if display:
                 print(f"{label} verified for {email}")
         elif display:
